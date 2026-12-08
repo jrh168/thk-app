@@ -433,10 +433,10 @@ function findUser(phone) {
 function calculateUserExpire(user) {
     if (user.expire === '长期') return { isLongTerm: true, expireDate: null, expireStr: '长期' };
     const days = parseInt(user.expire, 10) || 58;
-    const firstLoginKey = 'thk_first_login_' + user.phone;
+    const firstLoginKey = 'thk_first_login_v2_' + user.phone;
     let firstLoginTime = storageGet(firstLoginKey);
     if (!firstLoginTime) {
-        firstLoginTime = BUILD_TIME;
+        firstLoginTime = Date.now();
         storageSet(firstLoginKey, firstLoginTime);
     } else {
         firstLoginTime = parseInt(firstLoginTime, 10);
