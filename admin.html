@@ -174,7 +174,6 @@
         <option value="流动式起重机">流动式起重机</option>
         <option value="起重机指挥">起重机指挥</option>
         <option value="起重机司机">起重机司机</option>
-        <option value="管理员">管理员</option>
       </select>
 
       <label>有效期（58 / 38 / 长期）</label>
@@ -182,7 +181,6 @@
 
       <div class="switch-row">
         <label class="switch-box"><span>VIP</span><input type="checkbox" id="editVip"></label>
-        <label class="switch-box"><span>管理员</span><input type="checkbox" id="editAdmin"></label>
       </div>
 
       <label>同手机号已存在时</label>
@@ -289,10 +287,9 @@ const safeStorage = (() => {
 
 /* ================= 常量与存储 ================= */
 const ADMIN_CFG_KEY = 'thk_admin_portal_cfg_v1';
-// 二次密码 130518，避免源码中直接明文
-const SECOND_PASSWORD = String.fromCharCode(49, 51, 48, 53, 49, 56);
+// 二次密码 11116888，避免源码中直接明文
+const SECOND_PASSWORD = String.fromCharCode(49, 49, 49, 49, 54, 56, 56, 56);
 
-// 仅作为离线兜底，不在页面上显示
 const BUILTIN_ADMINS = [
   { phone: '13983247811', name: '苏美女', job: '管理员', expire: '长期', isVIP: false, isAdmin: true },
   { phone: '15881938831', name: '麻丝',   job: '管理员', expire: '长期', isVIP: false, isAdmin: true }
@@ -744,20 +741,22 @@ function fillEditForm(u) {
   $('editPanelTitle').textContent = '✏️ 修改用户：' + u.phone;
   $('editPhone').value = u.phone;
   $('editName').value = u.name;
-  $('editJob').value = JOB_LIST.includes(u.job) ? u.job : JOB_LIST[0];
+
+  const sel = $('editJob');
+  const exists = Array.from(sel.options).some(o => o.value === u.job);
+  sel.value = exists ? u.job : sel.options[0].value;
+
   $('editExpire').value = u.expire || '58';
   $('editVip').checked = !!u.isVIP;
-  $('editAdmin').checked = !!u.isAdmin;
 }
 
 function resetEditForm() {
   $('editPanelTitle').textContent = '➕ 新增 / 修改用户';
   $('editPhone').value = '';
   $('editName').value = '';
-  $('editJob').value = JOB_LIST[0];
+  $('editJob').value = $('editJob').options[0].value;
   $('editExpire').value = '58';
   $('editVip').checked = false;
-  $('editAdmin').checked = false;
 }
 
 async function submitSingleUser() {
@@ -770,7 +769,7 @@ async function submitSingleUser() {
       job: $('editJob').value,
       expire: $('editExpire').value,
       isVIP: $('editVip').checked,
-      isAdmin: $('editAdmin').checked
+      isAdmin: false
     });
     const mode = $('editConflictMode').value;
 
@@ -787,7 +786,12 @@ async function submitSingleUser() {
       isAdmin: !!x.isAdmin
     }));
 
-    const hasSamePhone = users.some(x => x.phone === u.phone);
+    const existingSamePhone = users.filter(x => x.phone === u.phone);
+    if (existingSamePhone.some(x => x.isAdmin)) {
+      u.isAdmin = true;
+    }
+
+    const hasSamePhone = existingSamePhone.length > 0;
     let actionText = '';
     if (hasSamePhone) {
       if (mode === 'replace') {
