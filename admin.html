@@ -50,6 +50,7 @@
   .status.ok { background: #f6ffed; border: 1px solid #b7eb8f; color: #237804; }
   .status.err { background: #fff2f0; border: 1px solid #ffccc7; color: #a8071a; }
   .status.info { background: #f9f0ff; border: 1px solid #d3adf7; color: #531dab; }
+  .status.warn { background: #fff7e6; border: 1px solid #ffd591; color: #ad6800; }
   .tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
   .tab {
     flex: 1; min-width: 82px; text-align: center; padding: 9px 6px;
@@ -99,8 +100,6 @@
   .switch-box input { width: 20px; height: 20px; }
   .hint { font-size: 12px; color: #999; line-height: 1.5; margin-top: 6px; }
   .empty { text-align: center; padding: 24px 10px; color: #999; font-size: 13px; }
-  .spin { display: inline-block; animation: spin 1s linear infinite; }
-  @keyframes spin { from { transform: rotate(0); } to { transform: rotate(360deg); } }
 </style>
 </head>
 <body>
@@ -138,6 +137,10 @@
     <button class="btn-red btn-mini" id="logoutBtn" type="button">退出登录</button>
   </div>
 
+  <div id="storageWarn" class="status warn hidden" style="margin-bottom: 12px;">
+    ⚠️ 当前环境为受限内嵌/沙盒窗口，无法持久化保存配置（Token 仅本次会话有效）。建议在独立浏览器新标签页打开本页面。
+  </div>
+
   <div class="card">
     <div class="tabs">
       <div class="tab active" data-tab="list">📋 显示名单</div>
@@ -147,7 +150,7 @@
       <div class="tab" data-tab="settings">⚙️ 系统设置</div>
     </div>
 
-    <!-- 日志/状态 -->
+    <!-- 全局状态 -->
     <div id="globalStatus" class="status info" style="display:none;"></div>
 
     <!-- ========== 1. 显示名单 ========== -->
@@ -223,7 +226,6 @@
     <div id="panelSettings" class="hidden">
       <h3>⚙️ 系统设置（仓库配置）</h3>
 
-      <!-- 未解锁状态 -->
       <div id="settingsLocked" class="lock-box">
         <div style="font-size:13px;color:#666;margin-bottom:8px;">🔒 系统设置已锁定，请输入二次密码解锁</div>
         <input type="password" id="secondPwdInput" maxlength="10" inputmode="numeric" placeholder="请输入二次密码" style="max-width:240px;margin:0 auto 6px;text-align:center;">
@@ -231,7 +233,6 @@
         <div id="secondPwdMsg" class="status err" style="display:none;margin-top:8px;"></div>
       </div>
 
-      <!-- 解锁后状态 -->
       <div id="settingsUnlocked" class="hidden">
         <div class="status ok" style="margin-bottom:10px;">✅ 系统设置已解锁（关闭页面后自动重新锁定）</div>
 
@@ -245,7 +246,7 @@
           </div>
           <div>
             <label>文件路径</label>
-            <input type="text" id="cfgPath" value="index.html" placeholder="index.html 或 thk-app/index.html">
+            <input type="text" id="cfgPath" value="index.html" placeholder="index.html">
           </div>
         </div>
 
@@ -269,11 +270,33 @@
 
 const $ = id => document.getElementById(id);
 
+/* ================= 安全存储（兼容沙盒 iframe） ================= */
+const safeStorage = (() => {
+  try {
+    const k = '__thk_admin_storage_test__';
+    window.localStorage.setItem(k, '1');
+    window.localStorage.removeItem(k);
+    return {
+      isPersistent: true,
+      getItem: key => window.localStorage.getItem(key),
+      setItem: (key, val) => window.localStorage.setItem(key, val),
+      removeItem: key => window.localStorage.removeItem(key)
+    };
+  } catch (e) {
+    const mem = Object.create(null);
+    return {
+      isPersistent: false,
+      getItem: key => (key in mem ? mem[key] : null),
+      setItem: (key, val) => { mem[key] = String(val); },
+      removeItem: key => { delete mem[key]; }
+    };
+  }
+})();
+
 /* ================= 常量与存储 ================= */
 const ADMIN_CFG_KEY = 'thk_admin_portal_cfg_v1';
 const SECOND_PASSWORD = '130518';
 
-// 内置管理员（与原 index.html 中 isAdmin: true 一致）
 const BUILTIN_ADMINS = [
   { phone: '13983247811', name: '苏美女', job: '管理员', expire: '长期', isVIP: false, isAdmin: true },
   { phone: '15881938831', name: '麻丝',   job: '管理员', expire: '长期', isVIP: false, isAdmin: true }
@@ -290,7 +313,7 @@ const JOB_LIST = [
 
 let currentAdmin = null;
 let adminCfg = {};
-let settingsUnlocked = false; // 仅内存，不持久化
+let settingsUnlocked = false;
 let loadedHtml = '';
 let loadedSha = '';
 let parsedUsers = [];
@@ -339,12 +362,15 @@ function utf8ToB64(str) {
 /* ================= 配置存取 ================= */
 function loadAdminCfg() {
   try {
-    adminCfg = JSON.parse(localStorage.getItem(ADMIN_CFG_KEY) || '{}');
+    adminCfg = JSON.parse(safeStorage.getItem(ADMIN_CFG_KEY) || '{}');
   } catch (e) { adminCfg = {}; }
   $('cfgRepo').value = adminCfg.repo || '';
   $('cfgBranch').value = adminCfg.branch || 'main';
   $('cfgPath').value = adminCfg.path || 'index.html';
   $('cfgToken').value = adminCfg.token || '';
+  if (!safeStorage.isPersistent) {
+    $('storageWarn').classList.remove('hidden');
+  }
 }
 
 function getCfg(needToken = true) {
@@ -361,8 +387,12 @@ function saveCfg() {
   try {
     const cfg = getCfg(true);
     adminCfg = cfg;
-    localStorage.setItem(ADMIN_CFG_KEY, JSON.stringify(cfg));
-    setGlobalStatus('✅ GitHub 仓库配置已保存到本机浏览器', 'ok');
+    safeStorage.setItem(ADMIN_CFG_KEY, JSON.stringify(cfg));
+    if (safeStorage.isPersistent) {
+      setGlobalStatus('✅ GitHub 仓库配置已保存到本机浏览器', 'ok');
+    } else {
+      setGlobalStatus('✅ 配置已保存在当前会话内存中（当前为沙盒/预览环境，刷新页面后需重新填写 Token）', 'warn');
+    }
     return true;
   } catch (e) {
     setGlobalStatus('❌ ' + e.message, 'err');
@@ -383,13 +413,11 @@ async function tryLogin() {
     return showMsg('loginMsg', '密码错误（应为手机号后6位）', 'err');
   }
 
-  // 1. 先查内置管理员
   let admin = BUILTIN_ADMINS.find(u => u.phone === phone);
 
-  // 2. 若不在内置名单，且本机已有 GitHub 配置，则尝试从线上名单中识别 isAdmin: true
   if (!admin) {
     try {
-      const saved = JSON.parse(localStorage.getItem(ADMIN_CFG_KEY) || '{}');
+      const saved = JSON.parse(safeStorage.getItem(ADMIN_CFG_KEY) || '{}');
       if (saved.repo && saved.token) {
         const { html } = await ghFetchFile({
           repo: saved.repo,
@@ -401,9 +429,7 @@ async function tryLogin() {
         const found = parsed.users.find(u => String(u.phone).trim() === phone && u.isAdmin === true);
         if (found) admin = found;
       }
-    } catch (e) {
-      // 忽略网络错误，继续按未找到处理
-    }
+    } catch (e) {}
   }
 
   if (!admin || admin.isAdmin !== true) {
@@ -418,7 +444,6 @@ async function tryLogin() {
 
   loadAdminCfg();
 
-  // 如果本机已配置 GitHub，自动加载线上名单
   if (adminCfg.repo && adminCfg.token) {
     setGlobalStatus('⏳ 正在自动加载 GitHub 名单...', 'info');
     await loadRemoteList();
@@ -437,7 +462,6 @@ function logout() {
   $('loginPwd').value = '';
   $('adminView').classList.add('hidden');
   $('loginView').classList.remove('hidden');
-  // 回到设置页时恢复锁定
   $('settingsLocked').classList.remove('hidden');
   $('settingsUnlocked').classList.add('hidden');
   hideMsg('secondPwdMsg');
@@ -495,13 +519,28 @@ async function ghUpdateFile(cfg, newHtml, oldSha, message) {
 function parseUsersFromHtml(html) {
   const startMarker = 'const EMBEDDED_USERS = [';
   const startIdx = html.indexOf(startMarker);
-  if (startIdx === -1) throw new Error('文件中未找到 EMBEDDED_USERS');
+  if (startIdx === -1) throw new Error('文件中未找到 const EMBEDDED_USERS = [');
   const arrayStart = startIdx + startMarker.length;
-  const endIdx = html.indexOf('\n];', arrayStart);
-  if (endIdx === -1) throw new Error('未找到 EMBEDDED_USERS 结束标记');
+
+  let endIdx = html.indexOf('\n];', arrayStart);
+  if (endIdx === -1) {
+    const m = html.slice(arrayStart).match(/\r?\n\s*\];/);
+    if (m && typeof m.index === 'number') {
+      endIdx = arrayStart + m.index;
+    } else {
+      endIdx = html.indexOf('];', arrayStart);
+      if (endIdx === -1) throw new Error('未找到 EMBEDDED_USERS 结束标记 ];');
+    }
+  }
+
   let raw = html.slice(arrayStart, endIdx).trim();
   raw = raw.replace(/,\s*$/, '');
-  const users = raw ? JSON.parse('[' + raw + ']') : [];
+  let users = [];
+  try {
+    users = raw ? JSON.parse('[' + raw + ']') : [];
+  } catch (e) {
+    throw new Error('解析 EMBEDDED_USERS 失败，请检查 JSON 格式：' + e.message);
+  }
   return { users, arrayStart, endIdx };
 }
 
@@ -605,7 +644,7 @@ function renderList() {
   }
 
   box.className = '';
-  box.innerHTML = list.map((u, idx) => {
+  box.innerHTML = list.map((u) => {
     const badges =
       (u.isVIP ? '<span class="badge badge-vip">VIP</span>' : '') +
       (u.isAdmin ? '<span class="badge badge-admin">管理员</span>' : '') +
