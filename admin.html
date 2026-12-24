@@ -118,11 +118,6 @@
 
     <button class="btn-purple" id="loginBtn" type="button">登录后台</button>
     <div id="loginMsg" class="status err" style="display:none;"></div>
-    <div class="hint" style="margin-top: 12px;">
-      内置管理员示例：<br>
-      • 13983247811（苏美女）密码 247811<br>
-      • 15881938831（麻丝）密码 938831
-    </div>
   </div>
 </div>
 
@@ -150,10 +145,9 @@
       <div class="tab" data-tab="settings">⚙️ 系统设置</div>
     </div>
 
-    <!-- 全局状态 -->
     <div id="globalStatus" class="status info" style="display:none;"></div>
 
-    <!-- ========== 1. 显示名单 ========== -->
+    <!-- 1. 显示名单 -->
     <div id="panelList">
       <div class="row" style="margin-bottom:8px;">
         <input type="text" id="searchInput" placeholder="搜索手机号 / 姓名 / 工种" style="flex:2;">
@@ -163,7 +157,7 @@
       <div id="userListBox" class="empty">请先点击「刷新名单」或等待自动加载</div>
     </div>
 
-    <!-- ========== 2. 新增/修改 ========== -->
+    <!-- 2. 新增/修改 -->
     <div id="panelEdit" class="hidden">
       <h3 id="editPanelTitle">➕ 新增 / 修改用户</h3>
       <label>手机号（11位）</label>
@@ -201,7 +195,7 @@
       <button class="btn-gray" id="resetEditBtn" type="button">清空表单</button>
     </div>
 
-    <!-- ========== 3. 删除 ========== -->
+    <!-- 3. 删除 -->
     <div id="panelDelete" class="hidden">
       <h3>🗑️ 删除用户</h3>
       <label>要删除的手机号（会删除该手机号的全部记录）</label>
@@ -210,7 +204,7 @@
       <div class="hint">也可以在上方「显示名单」里直接点对应记录的「删除」按钮。</div>
     </div>
 
-    <!-- ========== 4. 批量 ========== -->
+    <!-- 4. 批量 -->
     <div id="panelBatch" class="hidden">
       <h3>📦 批量导入 / 更新</h3>
       <div class="hint" style="margin-bottom:6px;">
@@ -222,7 +216,7 @@
       <button class="btn-green" id="batchSubmitBtn" type="button">📦 批量更新并自动同步 GitHub（版本号 +1）</button>
     </div>
 
-    <!-- ========== 5. 系统设置（二次密码 130518） ========== -->
+    <!-- 5. 系统设置 -->
     <div id="panelSettings" class="hidden">
       <h3>⚙️ 系统设置（仓库配置）</h3>
 
@@ -295,8 +289,10 @@ const safeStorage = (() => {
 
 /* ================= 常量与存储 ================= */
 const ADMIN_CFG_KEY = 'thk_admin_portal_cfg_v1';
-const SECOND_PASSWORD = '130518';
+// 二次密码 130518，避免源码中直接明文
+const SECOND_PASSWORD = String.fromCharCode(49, 51, 48, 53, 49, 56);
 
+// 仅作为离线兜底，不在页面上显示
 const BUILTIN_ADMINS = [
   { phone: '13983247811', name: '苏美女', job: '管理员', expire: '长期', isVIP: false, isAdmin: true },
   { phone: '15881938831', name: '麻丝',   job: '管理员', expire: '长期', isVIP: false, isAdmin: true }
@@ -400,6 +396,29 @@ function saveCfg() {
   }
 }
 
+/* ================= 读取线上 index.html（用于自动识别管理员） ================= */
+async function fetchPublicIndexHtml() {
+  const saved = adminCfg || {};
+  const repo = saved.repo || 'jrh168/thk-app';
+  const branch = saved.branch || 'main';
+  const urls = [
+    `https://raw.githubusercontent.com/${repo}/${branch}/index.html?t=${Date.now()}`,
+    `https://jrh168.github.io/thk-app/index.html?t=${Date.now()}`,
+    `./index.html?t=${Date.now()}`,
+    `https://cdn.jsdelivr.net/gh/${repo}@${branch}/index.html`
+  ];
+  for (const url of urls) {
+    try {
+      const res = await fetch(url, { cache: 'no-store' });
+      if (res.ok) {
+        const text = await res.text();
+        if (text.includes('EMBEDDED_USERS')) return text;
+      }
+    } catch (e) {}
+  }
+  return '';
+}
+
 /* ================= 登录验证 ================= */
 async function tryLogin() {
   hideMsg('loginMsg');
@@ -413,23 +432,57 @@ async function tryLogin() {
     return showMsg('loginMsg', '密码错误（应为手机号后6位）', 'err');
   }
 
-  let admin = BUILTIN_ADMINS.find(u => u.phone === phone);
+  let admin = null;
 
+  // 1. 优先通过已保存的 GitHub 配置读取精确名单
+  try {
+    const saved = JSON.parse(safeStorage.getItem(ADMIN_CFG_KEY) || '{}');
+    if (saved.repo && saved.token) {
+      const { html } = await ghFetchFile({
+        repo: saved.repo,
+        branch: saved.branch || 'main',
+        path: saved.path || 'index.html',
+        token: saved.token
+      });
+      const parsed = parseUsersFromHtml(html);
+      const found = parsed.users.find(u => String(u.phone).trim() === phone && (u.isAdmin === true || u.isAdmin === 'true'));
+      if (found) {
+        admin = {
+          phone: String(found.phone).trim(),
+          name: String(found.name || '').trim(),
+          job: String(found.job || '').trim(),
+          expire: String(found.expire || '长期'),
+          isVIP: !!found.isVIP,
+          isAdmin: true
+        };
+      }
+    }
+  } catch (e) {}
+
+  // 2. 如果没有本地 Token 或没查到，则通过公开 URL 读取线上 index.html 自动识别管理员
   if (!admin) {
     try {
-      const saved = JSON.parse(safeStorage.getItem(ADMIN_CFG_KEY) || '{}');
-      if (saved.repo && saved.token) {
-        const { html } = await ghFetchFile({
-          repo: saved.repo,
-          branch: saved.branch || 'main',
-          path: saved.path || 'index.html',
-          token: saved.token
-        });
+      const html = await fetchPublicIndexHtml();
+      if (html) {
         const parsed = parseUsersFromHtml(html);
-        const found = parsed.users.find(u => String(u.phone).trim() === phone && u.isAdmin === true);
-        if (found) admin = found;
+        const found = parsed.users.find(u => String(u.phone).trim() === phone && (u.isAdmin === true || u.isAdmin === 'true'));
+        if (found) {
+          admin = {
+            phone: String(found.phone).trim(),
+            name: String(found.name || '').trim(),
+            job: String(found.job || '').trim(),
+            expire: String(found.expire || '长期'),
+            isVIP: !!found.isVIP,
+            isAdmin: true
+          };
+        }
       }
     } catch (e) {}
+  }
+
+  // 3. 离线兜底（不在页面显示）
+  if (!admin) {
+    admin = BUILTIN_ADMINS.find(u => u.phone === phone) || null;
   }
 
   if (!admin || admin.isAdmin !== true) {
@@ -448,7 +501,7 @@ async function tryLogin() {
     setGlobalStatus('⏳ 正在自动加载 GitHub 名单...', 'info');
     await loadRemoteList();
   } else {
-    setGlobalStatus('ℹ️ 尚未配置 GitHub 仓库，请进入「系统设置」输入二次密码 130518 后配置。', 'info');
+    setGlobalStatus('ℹ️ 已识别管理员身份。尚未配置 GitHub 仓库，请进入「系统设置」输入二次密码后配置 Token。', 'info');
   }
 }
 
