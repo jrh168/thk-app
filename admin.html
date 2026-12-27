@@ -160,9 +160,14 @@
     <!-- 2. 新增/修改 -->
     <div id="panelEdit" class="hidden">
       <h3 id="editPanelTitle">➕ 新增 / 修改用户</h3>
+
+      <div id="editOriginHint" class="status info" style="display:none;margin-bottom:10px;"></div>
+      <input type="hidden" id="editOriginPhone">
+      <input type="hidden" id="editOriginJob">
+
       <label>手机号（11位）</label>
       <input type="tel" id="editPhone" maxlength="11" inputmode="numeric" placeholder="13800000000">
-      <div class="hint">如果该手机号已存在，提交时会按下方冲突策略处理；修改时请先填手机号。</div>
+      <div class="hint">从列表点「修改」进入时，改手机号/姓名/工种后提交，会先删除原记录再写入新记录。</div>
 
       <label>姓名</label>
       <input type="text" id="editName" placeholder="姓名">
@@ -183,14 +188,14 @@
         <label class="switch-box"><span>VIP</span><input type="checkbox" id="editVip"></label>
       </div>
 
-      <label>同手机号已存在时</label>
+      <label>同手机号已存在时（仅新增模式生效）</label>
       <select id="editConflictMode">
         <option value="replace">覆盖该手机号全部记录</option>
         <option value="append">仅更新同工种，或追加为多工种</option>
       </select>
 
       <button class="btn-green" id="saveUserBtn" type="button">🚀 提交并自动更新 GitHub（版本号 +1）</button>
-      <button class="btn-gray" id="resetEditBtn" type="button">清空表单</button>
+      <button class="btn-gray" id="resetEditBtn" type="button">清空表单 / 退出修改模式</button>
     </div>
 
     <!-- 3. 删除 -->
@@ -287,7 +292,6 @@ const safeStorage = (() => {
 
 /* ================= 常量与存储 ================= */
 const ADMIN_CFG_KEY = 'thk_admin_portal_cfg_v1';
-// 二次密码 11116888，避免源码中直接明文
 const SECOND_PASSWORD = String.fromCharCode(49, 49, 49, 49, 54, 56, 56, 56);
 
 const BUILTIN_ADMINS = [
@@ -312,6 +316,9 @@ let loadedSha = '';
 let parsedUsers = [];
 let loadedVersion = '';
 let busy = false;
+
+// ★ 关键修复：记录正在修改的原记录 phone + job
+let editingOriginal = null;
 
 /* ================= 工具函数 ================= */
 function showMsg(id, msg, type = 'info') {
@@ -431,7 +438,6 @@ async function tryLogin() {
 
   let admin = null;
 
-  // 1. 优先通过已保存的 GitHub 配置读取精确名单
   try {
     const saved = JSON.parse(safeStorage.getItem(ADMIN_CFG_KEY) || '{}');
     if (saved.repo && saved.token) {
@@ -456,7 +462,6 @@ async function tryLogin() {
     }
   } catch (e) {}
 
-  // 2. 如果没有本地 Token 或没查到，则通过公开 URL 读取线上 index.html 自动识别管理员
   if (!admin) {
     try {
       const html = await fetchPublicIndexHtml();
@@ -477,7 +482,6 @@ async function tryLogin() {
     } catch (e) {}
   }
 
-  // 3. 离线兜底（不在页面显示）
   if (!admin) {
     admin = BUILTIN_ADMINS.find(u => u.phone === phone) || null;
   }
@@ -509,6 +513,8 @@ function logout() {
   loadedSha = '';
   parsedUsers = [];
   loadedVersion = '';
+  editingOriginal = null;
+  resetEditForm();
   $('loginPwd').value = '';
   $('adminView').classList.add('hidden');
   $('loginView').classList.remove('hidden');
@@ -706,8 +712,12 @@ function renderList() {
           <span style="font-size:12px;color:#666;">${escapeHtml(u.job)}</span>
         </div>
         <div class="actions">
-          <button class="btn-blue btn-mini" data-action="edit" data-phone="${escapeHtml(u.phone)}">✏️ 修改</button>
-          <button class="btn-red btn-mini" data-action="delete" data-phone="${escapeHtml(u.phone)}">🗑️ 删除</button>
+          <button class="btn-blue btn-mini" data-action="edit"
+                  data-phone="${escapeHtml(u.phone)}"
+                  data-job="${escapeHtml(u.job)}">✏️ 修改</button>
+          <button class="btn-red btn-mini" data-action="delete"
+                  data-phone="${escapeHtml(u.phone)}"
+                  data-job="${escapeHtml(u.job)}">🗑️ 删除</button>
         </div>
       </div>
     `;
@@ -717,12 +727,18 @@ function renderList() {
     btn.addEventListener('click', () => {
       const action = btn.dataset.action;
       const phone = btn.dataset.phone;
+      const job = btn.dataset.job;
+
       if (action === 'edit') {
-        const u = parsedUsers.find(x => x.phone === phone);
+        const u = parsedUsers.find(x => x.phone === phone && x.job === job)
+               || parsedUsers.find(x => x.phone === phone);
         if (u) fillEditForm(u);
       } else if (action === 'delete') {
-        if (confirm(`确定删除手机号 ${phone} 的全部记录吗？`)) {
-          doDeleteByPhone(phone);
+        const msg = job
+          ? `确定删除 ${phone}（${job}）这条记录吗？`
+          : `确定删除手机号 ${phone} 的全部记录吗？`;
+        if (confirm(msg)) {
+          doDeleteByPhone(phone, job);
         }
       }
     });
@@ -738,31 +754,59 @@ function escapeHtml(s) {
 /* ================= 新增 / 修改 ================= */
 function fillEditForm(u) {
   switchTab('edit');
-  $('editPanelTitle').textContent = '✏️ 修改用户：' + u.phone;
+
+  // ★ 记录原记录定位键（原手机号 + 原工种）
+  editingOriginal = { phone: u.phone, job: u.job };
+
+  $('editOriginPhone').value = u.phone;
+  $('editOriginJob').value = u.job;
+
+  const hint = $('editOriginHint');
+  hint.style.display = 'block';
+  hint.textContent = `✏️ 正在修改原记录：${u.phone} ｜ ${u.job}\n提交时会先删除这条原记录；即使改了手机号/姓名/工种，也不会残留旧记录。`;
+
+  $('editPanelTitle').textContent = '✏️ 修改用户：' + u.phone + ' ｜ ' + u.job;
   $('editPhone').value = u.phone;
   $('editName').value = u.name;
 
   const sel = $('editJob');
-  const exists = Array.from(sel.options).some(o => o.value === u.job);
-  sel.value = exists ? u.job : sel.options[0].value;
+  if (!Array.from(sel.options).some(o => o.value === u.job)) {
+    const opt = document.createElement('option');
+    opt.value = u.job;
+    opt.textContent = u.job;
+    sel.appendChild(opt);
+  }
+  sel.value = u.job;
 
   $('editExpire').value = u.expire || '58';
   $('editVip').checked = !!u.isVIP;
+
+  // 修改模式锁定覆盖策略，避免误追加
+  $('editConflictMode').value = 'replace';
+  $('editConflictMode').disabled = true;
 }
 
 function resetEditForm() {
+  editingOriginal = null;
+  $('editOriginPhone').value = '';
+  $('editOriginJob').value = '';
+  $('editOriginHint').style.display = 'none';
+
   $('editPanelTitle').textContent = '➕ 新增 / 修改用户';
   $('editPhone').value = '';
   $('editName').value = '';
   $('editJob').value = $('editJob').options[0].value;
   $('editExpire').value = '58';
   $('editVip').checked = false;
+  $('editConflictMode').disabled = false;
+  $('editConflictMode').value = 'replace';
 }
 
 async function submitSingleUser() {
   if (busy) return;
   try {
     busy = true;
+
     const u = normalizeUser({
       phone: $('editPhone').value,
       name: $('editName').value,
@@ -771,12 +815,14 @@ async function submitSingleUser() {
       isVIP: $('editVip').checked,
       isAdmin: false
     });
-    const mode = $('editConflictMode').value;
+
+    const isEdit = !!editingOriginal;
 
     const cfg = getCfg(true);
     setGlobalStatus('⏳ 正在读取最新 GitHub 文件...', 'info');
     const { html, sha } = await ghFetchFile(cfg);
     const parsed = parseUsersFromHtml(html);
+
     let users = parsed.users.map(x => ({
       phone: String(x.phone || '').trim(),
       name: String(x.name || '').trim(),
@@ -786,33 +832,61 @@ async function submitSingleUser() {
       isAdmin: !!x.isAdmin
     }));
 
-    const existingSamePhone = users.filter(x => x.phone === u.phone);
-    if (existingSamePhone.some(x => x.isAdmin)) {
-      u.isAdmin = true;
-    }
-
-    const hasSamePhone = existingSamePhone.length > 0;
     let actionText = '';
-    if (hasSamePhone) {
-      if (mode === 'replace') {
-        users = users.filter(x => x.phone !== u.phone);
-        users.push(u);
-        actionText = '覆盖更新';
+
+    if (isEdit) {
+      // ★ 修改模式：按原 phone + job 精确定位并先删除原记录
+      const origPhone = editingOriginal.phone || $('editOriginPhone').value.trim();
+      const origJob   = editingOriginal.job   || $('editOriginJob').value.trim();
+
+      const origIdx = users.findIndex(x => x.phone === origPhone && x.job === origJob);
+      if (origIdx < 0) {
+        throw new Error(`原记录（${origPhone} ｜ ${origJob}）已不存在，可能已被其他管理员修改或删除，请刷新名单后重试`);
+      }
+
+      if (users[origIdx].isAdmin) u.isAdmin = true;
+      users.splice(origIdx, 1);
+
+      // 如果修改后的 手机号+工种 与已有记录重合，则合并覆盖；否则新增写入
+      const targetIdx = users.findIndex(x => x.phone === u.phone && x.job === u.job);
+      if (targetIdx >= 0) {
+        if (users[targetIdx].isAdmin) u.isAdmin = true;
+        users[targetIdx] = u;
+        actionText = '修改（合并到已有同手机号同工种记录）';
       } else {
-        const idx = users.findIndex(x => x.phone === u.phone && x.job === u.job);
-        if (idx >= 0) { users[idx] = u; actionText = '更新同工种'; }
-        else { users.push(u); actionText = '追加多工种'; }
+        users.push(u);
+        actionText = '修改';
       }
     } else {
-      users.push(u);
-      actionText = '新增';
+      // ★ 新增模式：沿用冲突策略
+      const mode = $('editConflictMode').value;
+      const existingSamePhone = users.filter(x => x.phone === u.phone);
+      if (existingSamePhone.some(x => x.isAdmin)) u.isAdmin = true;
+
+      if (existingSamePhone.length > 0) {
+        if (mode === 'replace') {
+          users = users.filter(x => x.phone !== u.phone);
+          users.push(u);
+          actionText = '覆盖更新';
+        } else {
+          const idx = users.findIndex(x => x.phone === u.phone && x.job === u.job);
+          if (idx >= 0) { users[idx] = u; actionText = '更新同工种'; }
+          else { users.push(u); actionText = '追加多工种'; }
+        }
+      } else {
+        users.push(u);
+        actionText = '新增';
+      }
     }
 
     let newHtml = rebuildHtml(html, parsed, users);
     const ver = bumpBankVersion(newHtml);
     newHtml = ver.html;
 
-    setGlobalStatus(`⏳ 正在提交到 GitHub...\n操作：${actionText} ${u.phone}（${u.name}）\n版本号：${ver.oldVer || '?'} → ${ver.newVer || '?'}`, 'info');
+    setGlobalStatus(
+      `⏳ 正在提交到 GitHub...\n操作：${actionText} ${u.phone}（${u.name}）\n版本号：${ver.oldVer || '?'} → ${ver.newVer || '?'}`,
+      'info'
+    );
     await ghUpdateFile(cfg, newHtml, sha, `chore: admin ${actionText} ${u.phone} (${u.name}) and bump ${ver.oldVer} -> ${ver.newVer}`);
 
     setGlobalStatus(
@@ -820,6 +894,7 @@ async function submitSingleUser() {
       'ok'
     );
 
+    resetEditForm();
     await loadRemoteList();
     switchTab('list');
   } catch (e) {
@@ -830,11 +905,12 @@ async function submitSingleUser() {
 }
 
 /* ================= 删除 ================= */
-async function doDeleteByPhone(phone) {
+async function doDeleteByPhone(phone, job = null) {
   if (busy) return;
   try {
     busy = true;
     phone = String(phone || '').trim();
+    job = job ? String(job).trim() : null;
     if (!/^1\d{10}$/.test(phone)) throw new Error('请输入正确的 11 位手机号');
 
     const cfg = getCfg(true);
@@ -842,18 +918,28 @@ async function doDeleteByPhone(phone) {
     const { html, sha } = await ghFetchFile(cfg);
     const parsed = parseUsersFromHtml(html);
     const before = parsed.users.length;
-    const users = parsed.users.filter(x => String(x.phone || '').trim() !== phone);
-    if (users.length === before) throw new Error('名单中未找到该手机号');
+
+    let users;
+    if (job) {
+      users = parsed.users.filter(x => !(String(x.phone || '').trim() === phone && String(x.job || '').trim() === job));
+    } else {
+      users = parsed.users.filter(x => String(x.phone || '').trim() !== phone);
+    }
+
+    if (users.length === before) throw new Error('名单中未找到对应记录');
 
     let newHtml = rebuildHtml(html, parsed, users);
     const ver = bumpBankVersion(newHtml);
     newHtml = ver.html;
 
-    setGlobalStatus(`⏳ 正在提交删除...\n手机号：${phone}\n版本号：${ver.oldVer || '?'} → ${ver.newVer || '?'}`, 'info');
-    await ghUpdateFile(cfg, newHtml, sha, `chore: admin delete ${phone} and bump ${ver.oldVer} -> ${ver.newVer}`);
+    setGlobalStatus(
+      `⏳ 正在提交删除...\n手机号：${phone}${job ? '（' + job + '）' : ''}\n版本号：${ver.oldVer || '?'} → ${ver.newVer || '?'}`,
+      'info'
+    );
+    await ghUpdateFile(cfg, newHtml, sha, `chore: admin delete ${phone}${job ? ' ' + job : ''} and bump ${ver.oldVer} -> ${ver.newVer}`);
 
     setGlobalStatus(
-      `✅ 删除成功并已同步 GitHub！\n手机号：${phone}\n人数：${before} → ${users.length}\nBANK_DATA_VERSION：${ver.oldVer || '?'} → ${ver.newVer || '?'}`,
+      `✅ 删除成功并已同步 GitHub！\n手机号：${phone}${job ? '（' + job + '）' : ''}\n人数：${before} → ${users.length}\nBANK_DATA_VERSION：${ver.oldVer || '?'} → ${ver.newVer || '?'}`,
       'ok'
     );
 
@@ -912,16 +998,22 @@ async function submitBatch() {
 
     let added = 0, updated = 0;
     incoming.forEach(u => {
-      const idx = users.findIndex(x => x.phone === u.phone);
+      const idx = users.findIndex(x => x.phone === u.phone && x.job === u.job);
       if (idx >= 0) { users[idx] = u; updated++; }
-      else { users.push(u); added++; }
+      else {
+        // 若同手机号但不同工种，允许追加；若完全同手机号同工种则前面已更新
+        users.push(u); added++;
+      }
     });
 
     let newHtml = rebuildHtml(html, parsed, users);
     const ver = bumpBankVersion(newHtml);
     newHtml = ver.html;
 
-    setGlobalStatus(`⏳ 正在提交批量更新...\n新增：${added}，更新：${updated}\n版本号：${ver.oldVer || '?'} → ${ver.newVer || '?'}`, 'info');
+    setGlobalStatus(
+      `⏳ 正在提交批量更新...\n新增：${added}，更新：${updated}\n版本号：${ver.oldVer || '?'} → ${ver.newVer || '?'}`,
+      'info'
+    );
     await ghUpdateFile(cfg, newHtml, sha, `chore: admin batch upsert ${incoming.length} users and bump ${ver.oldVer} -> ${ver.newVer}`);
 
     setGlobalStatus(
@@ -996,7 +1088,7 @@ function bindEvents() {
   $('deleteUserBtn').addEventListener('click', () => {
     const phone = $('delPhoneInput').value.trim();
     if (confirm(`确定删除手机号 ${phone} 的全部记录吗？`)) {
-      doDeleteByPhone(phone);
+      doDeleteByPhone(phone, null);
     }
   });
 
