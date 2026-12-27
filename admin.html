@@ -108,7 +108,7 @@
 <div id="loginView" class="wrap">
   <div class="card" style="margin-top: 40px;">
     <h1>🛡️ 特好考 · 管理员后台</h1>
-    <div class="sub">仅管理员账号可登录<br>密码为手机号后 6 位</div>
+    <div class="sub">仅管理员账号可登录<br>密码为手机号后 6 位<br>本机登录一次有效 58 天</div>
 
     <label for="loginPhone">管理员手机号</label>
     <input type="tel" id="loginPhone" maxlength="11" inputmode="numeric" placeholder="请输入11位手机号">
@@ -127,7 +127,8 @@
   <div class="topbar">
     <div class="topbar-info">
       👤 <b id="curAdminName">--</b>（<span id="curAdminPhone">--</span>）<br>
-      <span style="font-size:12px;color:#888;">BANK_DATA_VERSION：<b id="curBankVer">--</b> ｜ 名单人数：<b id="curUserCount">--</b></span>
+      <span style="font-size:12px;color:#888;">BANK_DATA_VERSION：<b id="curBankVer">--</b> ｜ 名单人数：<b id="curUserCount">--</b></span><br>
+      <span style="font-size:12px;color:#888;">本机免登录有效期至：<b id="curSessionExpire">--</b></span>
     </div>
     <button class="btn-red btn-mini" id="logoutBtn" type="button">退出登录</button>
   </div>
@@ -179,6 +180,7 @@
         <option value="流动式起重机">流动式起重机</option>
         <option value="起重机指挥">起重机指挥</option>
         <option value="起重机司机">起重机司机</option>
+        <option value="管理员">管理员</option>
       </select>
 
       <label>有效期（58 / 38 / 长期）</label>
@@ -186,6 +188,7 @@
 
       <div class="switch-row">
         <label class="switch-box"><span>VIP</span><input type="checkbox" id="editVip"></label>
+        <label class="switch-box"><span>管理员</span><input type="checkbox" id="editAdmin"></label>
       </div>
 
       <label>同手机号已存在时（仅新增模式生效）</label>
@@ -292,10 +295,13 @@ const safeStorage = (() => {
 
 /* ================= 常量与存储 ================= */
 const ADMIN_CFG_KEY = 'thk_admin_portal_cfg_v1';
+const ADMIN_SESSION_KEY = 'thk_admin_session_v1';
+const ADMIN_SESSION_DAYS = 58;
 const SECOND_PASSWORD = String.fromCharCode(49, 49, 49, 49, 54, 56, 56, 56);
 
 const BUILTIN_ADMINS = [
   { phone: '13983247811', name: '苏美女', job: '管理员', expire: '长期', isVIP: false, isAdmin: true },
+  { phone: '13908353266', name: '管理员', job: '管理员', expire: '长期', isVIP: false, isAdmin: true },
   { phone: '15881938831', name: '麻丝',   job: '管理员', expire: '长期', isVIP: false, isAdmin: true }
 ];
 
@@ -317,8 +323,61 @@ let parsedUsers = [];
 let loadedVersion = '';
 let busy = false;
 
-// ★ 关键修复：记录正在修改的原记录 phone + job
+// 记录正在修改的原记录 phone + job
 let editingOriginal = null;
+
+/* ================= 58天管理员登录态 ================= */
+function saveAdminSession(admin) {
+  const now = Date.now();
+  const expireAt = now + ADMIN_SESSION_DAYS * 86400000;
+  const data = {
+    admin: {
+      phone: String(admin.phone || '').trim(),
+      name: String(admin.name || '').trim(),
+      job: String(admin.job || '管理员').trim(),
+      expire: String(admin.expire || '长期').trim(),
+      isVIP: !!admin.isVIP,
+      isAdmin: true
+    },
+    loginAt: now,
+    expireAt
+  };
+  safeStorage.setItem(ADMIN_SESSION_KEY, JSON.stringify(data));
+}
+
+function getSavedAdminSession() {
+  try {
+    const raw = safeStorage.getItem(ADMIN_SESSION_KEY);
+    if (!raw) return null;
+    const data = JSON.parse(raw);
+    if (!data || !data.admin || data.admin.isAdmin !== true || !data.expireAt) {
+      safeStorage.removeItem(ADMIN_SESSION_KEY);
+      return null;
+    }
+    if (Date.now() >= data.expireAt) {
+      safeStorage.removeItem(ADMIN_SESSION_KEY);
+      return null;
+    }
+    return data;
+  } catch (e) {
+    safeStorage.removeItem(ADMIN_SESSION_KEY);
+    return null;
+  }
+}
+
+function clearAdminSession() {
+  safeStorage.removeItem(ADMIN_SESSION_KEY);
+}
+
+function formatDateTime(ts) {
+  const d = new Date(ts);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mm = String(d.getMinutes()).padStart(2, '0');
+  return `${y}-${m}-${day} ${hh}:${mm}`;
+}
 
 /* ================= 工具函数 ================= */
 function showMsg(id, msg, type = 'info') {
@@ -423,6 +482,25 @@ async function fetchPublicIndexHtml() {
   return '';
 }
 
+/* ================= 进入后台 ================= */
+async function enterAdminView(admin, sessionExpireAt, fromAuto) {
+  currentAdmin = admin;
+  $('loginView').classList.add('hidden');
+  $('adminView').classList.remove('hidden');
+  $('curAdminName').textContent = admin.name || '管理员';
+  $('curAdminPhone').textContent = admin.phone;
+  $('curSessionExpire').textContent = sessionExpireAt ? formatDateTime(sessionExpireAt) : '--';
+
+  loadAdminCfg();
+
+  if (adminCfg.repo && adminCfg.token) {
+    setGlobalStatus(fromAuto ? '⏳ 已自动恢复管理员登录（58天有效），正在加载 GitHub 名单...' : '⏳ 正在自动加载 GitHub 名单...', 'info');
+    await loadRemoteList();
+  } else {
+    setGlobalStatus('ℹ️ 已识别管理员身份。尚未配置 GitHub 仓库，请进入「系统设置」输入二次密码后配置 Token。', 'info');
+  }
+}
+
 /* ================= 登录验证 ================= */
 async function tryLogin() {
   hideMsg('loginMsg');
@@ -490,23 +568,13 @@ async function tryLogin() {
     return showMsg('loginMsg', '该手机号不是管理员，无法登录后台', 'err');
   }
 
-  currentAdmin = admin;
-  $('loginView').classList.add('hidden');
-  $('adminView').classList.remove('hidden');
-  $('curAdminName').textContent = admin.name || '管理员';
-  $('curAdminPhone').textContent = admin.phone;
-
-  loadAdminCfg();
-
-  if (adminCfg.repo && adminCfg.token) {
-    setGlobalStatus('⏳ 正在自动加载 GitHub 名单...', 'info');
-    await loadRemoteList();
-  } else {
-    setGlobalStatus('ℹ️ 已识别管理员身份。尚未配置 GitHub 仓库，请进入「系统设置」输入二次密码后配置 Token。', 'info');
-  }
+  saveAdminSession(admin);
+  const saved = getSavedAdminSession();
+  await enterAdminView(admin, saved ? saved.expireAt : null, false);
 }
 
 function logout() {
+  clearAdminSession();
   currentAdmin = null;
   settingsUnlocked = false;
   loadedHtml = '';
@@ -754,10 +822,7 @@ function escapeHtml(s) {
 /* ================= 新增 / 修改 ================= */
 function fillEditForm(u) {
   switchTab('edit');
-
-  // ★ 记录原记录定位键（原手机号 + 原工种）
   editingOriginal = { phone: u.phone, job: u.job };
-
   $('editOriginPhone').value = u.phone;
   $('editOriginJob').value = u.job;
 
@@ -780,8 +845,8 @@ function fillEditForm(u) {
 
   $('editExpire').value = u.expire || '58';
   $('editVip').checked = !!u.isVIP;
+  $('editAdmin').checked = !!u.isAdmin;
 
-  // 修改模式锁定覆盖策略，避免误追加
   $('editConflictMode').value = 'replace';
   $('editConflictMode').disabled = true;
 }
@@ -798,6 +863,7 @@ function resetEditForm() {
   $('editJob').value = $('editJob').options[0].value;
   $('editExpire').value = '58';
   $('editVip').checked = false;
+  $('editAdmin').checked = false;
   $('editConflictMode').disabled = false;
   $('editConflictMode').value = 'replace';
 }
@@ -813,7 +879,7 @@ async function submitSingleUser() {
       job: $('editJob').value,
       expire: $('editExpire').value,
       isVIP: $('editVip').checked,
-      isAdmin: false
+      isAdmin: $('editAdmin').checked
     });
 
     const isEdit = !!editingOriginal;
@@ -835,7 +901,6 @@ async function submitSingleUser() {
     let actionText = '';
 
     if (isEdit) {
-      // ★ 修改模式：按原 phone + job 精确定位并先删除原记录
       const origPhone = editingOriginal.phone || $('editOriginPhone').value.trim();
       const origJob   = editingOriginal.job   || $('editOriginJob').value.trim();
 
@@ -847,7 +912,6 @@ async function submitSingleUser() {
       if (users[origIdx].isAdmin) u.isAdmin = true;
       users.splice(origIdx, 1);
 
-      // 如果修改后的 手机号+工种 与已有记录重合，则合并覆盖；否则新增写入
       const targetIdx = users.findIndex(x => x.phone === u.phone && x.job === u.job);
       if (targetIdx >= 0) {
         if (users[targetIdx].isAdmin) u.isAdmin = true;
@@ -858,7 +922,6 @@ async function submitSingleUser() {
         actionText = '修改';
       }
     } else {
-      // ★ 新增模式：沿用冲突策略
       const mode = $('editConflictMode').value;
       const existingSamePhone = users.filter(x => x.phone === u.phone);
       if (existingSamePhone.some(x => x.isAdmin)) u.isAdmin = true;
@@ -1000,10 +1063,7 @@ async function submitBatch() {
     incoming.forEach(u => {
       const idx = users.findIndex(x => x.phone === u.phone && x.job === u.job);
       if (idx >= 0) { users[idx] = u; updated++; }
-      else {
-        // 若同手机号但不同工种，允许追加；若完全同手机号同工种则前面已更新
-        users.push(u); added++;
-      }
+      else { users.push(u); added++; }
     });
 
     let newHtml = rebuildHtml(html, parsed, users);
@@ -1111,9 +1171,27 @@ function bindEvents() {
   });
 }
 
-/* ================= 初始化 ================= */
-loadAdminCfg();
-bindEvents();
+/* ================= 初始化：58天内自动免登录 ================= */
+function bootAdmin() {
+  loadAdminCfg();
+  bindEvents();
+
+  const params = new URLSearchParams(location.search);
+  if (params.get('relogin') === '1' || params.get('logout') === '1') {
+    clearAdminSession();
+  }
+
+  const saved = getSavedAdminSession();
+  if (saved) {
+    enterAdminView(saved.admin, saved.expireAt, true);
+    return;
+  }
+
+  $('loginView').classList.remove('hidden');
+  $('adminView').classList.add('hidden');
+}
+
+bootAdmin();
 </script>
 </body>
 </html>
