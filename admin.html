@@ -108,13 +108,13 @@
 <div id="loginView" class="wrap">
   <div class="card" style="margin-top: 40px;">
     <h1>🛡️ 特好考 · 管理员后台</h1>
-   <div class="sub">仅管理员账号可登录<br>本机登录一次有效 58 天</div>
+    <div class="sub">仅管理员账号可登录<br>本机登录一次有效 58 天</div>
 
     <label for="loginPhone">管理员手机号</label>
     <input type="tel" id="loginPhone" maxlength="11" inputmode="numeric" placeholder="请输入11位手机号">
 
-    <label for="loginPwd">密码（手机号后6位）</label>
-    <input type="password" id="loginPwd" maxlength="6" inputmode="numeric" placeholder="手机号后6位">
+    <label for="loginPwd">密码</label>
+    <input type="password" id="loginPwd" maxlength="6" inputmode="numeric" placeholder="请输入密码">
 
     <button class="btn-purple" id="loginBtn" type="button">登录后台</button>
     <div id="loginMsg" class="status err" style="display:none;"></div>
@@ -511,7 +511,7 @@ async function tryLogin() {
     return showMsg('loginMsg', '请输入正确的11位手机号', 'err');
   }
   if (pwd !== phone.slice(-6)) {
-    return showMsg('loginMsg', '密码错误（应为手机号后6位）', 'err');
+    return showMsg('loginMsg', '密码错误', 'err');
   }
 
   let admin = null;
@@ -909,12 +909,10 @@ async function submitSingleUser() {
         throw new Error(`原记录（${origPhone} ｜ ${origJob}）已不存在，可能已被其他管理员修改或删除，请刷新名单后重试`);
       }
 
-      if (users[origIdx].isAdmin) u.isAdmin = true;
       users.splice(origIdx, 1);
 
       const targetIdx = users.findIndex(x => x.phone === u.phone && x.job === u.job);
       if (targetIdx >= 0) {
-        if (users[targetIdx].isAdmin) u.isAdmin = true;
         users[targetIdx] = u;
         actionText = '修改（合并到已有同手机号同工种记录）';
       } else {
@@ -924,7 +922,6 @@ async function submitSingleUser() {
     } else {
       const mode = $('editConflictMode').value;
       const existingSamePhone = users.filter(x => x.phone === u.phone);
-      if (existingSamePhone.some(x => x.isAdmin)) u.isAdmin = true;
 
       if (existingSamePhone.length > 0) {
         if (mode === 'replace') {
