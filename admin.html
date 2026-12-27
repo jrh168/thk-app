@@ -81,7 +81,7 @@
     gap: 6px; flex-wrap: wrap; margin-bottom: 4px;
   }
   .user-item .phone { font-weight: 700; color: #1890ff; }
-  .user-item .actions { display: flex; gap: 6px; margin-top: 8px; }
+  .user-item .actions { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
   .summary-bar {
     background: #f9f0ff; border: 1px solid #d3adf7; color: #531dab;
     border-radius: 8px; padding: 8px 10px; font-size: 12px;
@@ -104,7 +104,7 @@
 </head>
 <body>
 
-<!-- ==================== 登录界面 ==================== -->
+<!-- 登录界面 -->
 <div id="loginView" class="wrap">
   <div class="card" style="margin-top: 40px;">
     <h1>🛡️ 特好考 · 管理员后台</h1>
@@ -121,7 +121,7 @@
   </div>
 </div>
 
-<!-- ==================== 管理主界面 ==================== -->
+<!-- 管理主界面 -->
 <div id="adminView" class="wrap hidden">
 
   <div class="topbar">
@@ -180,7 +180,6 @@
         <option value="流动式起重机">流动式起重机</option>
         <option value="起重机指挥">起重机指挥</option>
         <option value="起重机司机">起重机司机</option>
-        <option value="管理员">管理员</option>
       </select>
 
       <label>有效期（58 / 38 / 长期）</label>
@@ -188,7 +187,6 @@
 
       <div class="switch-row">
         <label class="switch-box"><span>VIP</span><input type="checkbox" id="editVip"></label>
-        <label class="switch-box"><span>管理员</span><input type="checkbox" id="editAdmin"></label>
       </div>
 
       <label>同手机号已存在时（仅新增模式生效）</label>
@@ -207,7 +205,7 @@
       <label>要删除的手机号（会删除该手机号的全部记录）</label>
       <input type="tel" id="delPhoneInput" maxlength="11" inputmode="numeric" placeholder="请输入11位手机号">
       <button class="btn-red" id="deleteUserBtn" type="button">确认删除并更新 GitHub（版本号 +1）</button>
-      <div class="hint">也可以在上方「显示名单」里直接点对应记录的「删除」按钮。</div>
+      <div class="hint">也可以在上方「显示名单」里直接点对应记录的「删除」按钮。管理员账号不可在后台删除。</div>
     </div>
 
     <!-- 4. 批量 -->
@@ -215,10 +213,10 @@
       <h3>📦 批量导入 / 更新</h3>
       <div class="hint" style="margin-bottom:6px;">
         支持两种格式：<br>
-        ① JSON 数组：<code>[{"phone":"138...","name":"张三","job":"场（厂）内专用车","expire":"58","isVIP":true,"isAdmin":false}]</code><br>
-        ② 每行一条：<code>手机号,姓名,工种,有效期,VIP,管理员</code>
+        ① JSON 数组：<code>[{"phone":"138...","name":"张三","job":"场（厂）内专用车","expire":"58","isVIP":true}]</code><br>
+        ② 每行一条：<code>手机号,姓名,工种,有效期,VIP</code>
       </div>
-      <textarea id="batchInput" placeholder="13800000001,张三,场（厂）内专用车,58,true,false"></textarea>
+      <textarea id="batchInput" placeholder="13800000001,张三,场（厂）内专用车,58,true"></textarea>
       <button class="btn-green" id="batchSubmitBtn" type="button">📦 批量更新并自动同步 GitHub（版本号 +1）</button>
     </div>
 
@@ -299,12 +297,7 @@ const ADMIN_SESSION_KEY = 'thk_admin_session_v1';
 const ADMIN_SESSION_DAYS = 58;
 const SECOND_PASSWORD = String.fromCharCode(49, 49, 49, 49, 54, 56, 56, 56);
 
-const BUILTIN_ADMINS = [
-  { phone: '13983247811', name: '苏美女', job: '管理员', expire: '长期', isVIP: false, isAdmin: true },
-  { phone: '13908353266', name: '管理员', job: '管理员', expire: '长期', isVIP: false, isAdmin: true },
-  { phone: '15881938831', name: '麻丝',   job: '管理员', expire: '长期', isVIP: false, isAdmin: true }
-];
-
+// 允许读取现有管理员记录中的“管理员”工种，但界面下拉不提供该选项
 const JOB_LIST = [
   '场（厂）内专用车',
   '安全管理员',
@@ -322,8 +315,6 @@ let loadedSha = '';
 let parsedUsers = [];
 let loadedVersion = '';
 let busy = false;
-
-// 记录正在修改的原记录 phone + job
 let editingOriginal = null;
 
 /* ================= 58天管理员登录态 ================= */
@@ -459,7 +450,7 @@ function saveCfg() {
   }
 }
 
-/* ================= 读取线上 index.html（用于自动识别管理员） ================= */
+/* ================= 读取线上 index.html（唯一管理员身份来源） ================= */
 async function fetchPublicIndexHtml() {
   const saved = adminCfg || {};
   const repo = saved.repo || 'jrh168/thk-app';
@@ -501,7 +492,7 @@ async function enterAdminView(admin, sessionExpireAt, fromAuto) {
   }
 }
 
-/* ================= 登录验证 ================= */
+/* ================= 登录验证（严格以 index.html 中的 isAdmin 为准） ================= */
 async function tryLogin() {
   hideMsg('loginMsg');
   const phone = $('loginPhone').value.trim();
@@ -515,7 +506,9 @@ async function tryLogin() {
   }
 
   let admin = null;
+  let fetchedAny = false;
 
+  // 1. 有 Token 时先通过 GitHub API 读取 index.html
   try {
     const saved = JSON.parse(safeStorage.getItem(ADMIN_CFG_KEY) || '{}');
     if (saved.repo && saved.token) {
@@ -525,6 +518,7 @@ async function tryLogin() {
         path: saved.path || 'index.html',
         token: saved.token
       });
+      fetchedAny = true;
       const parsed = parseUsersFromHtml(html);
       const found = parsed.users.find(u => String(u.phone).trim() === phone && (u.isAdmin === true || u.isAdmin === 'true'));
       if (found) {
@@ -540,10 +534,12 @@ async function tryLogin() {
     }
   } catch (e) {}
 
+  // 2. 未找到则通过公开地址读取线上 index.html
   if (!admin) {
     try {
       const html = await fetchPublicIndexHtml();
       if (html) {
+        fetchedAny = true;
         const parsed = parseUsersFromHtml(html);
         const found = parsed.users.find(u => String(u.phone).trim() === phone && (u.isAdmin === true || u.isAdmin === 'true'));
         if (found) {
@@ -560,12 +556,12 @@ async function tryLogin() {
     } catch (e) {}
   }
 
-  if (!admin) {
-    admin = BUILTIN_ADMINS.find(u => u.phone === phone) || null;
+  if (!fetchedAny) {
+    return showMsg('loginMsg', '无法读取线上 index.html 管理员名单，请检查网络或系统设置中的仓库/Token 配置', 'err');
   }
 
   if (!admin || admin.isAdmin !== true) {
-    return showMsg('loginMsg', '该手机号不是管理员，无法登录后台', 'err');
+    return showMsg('loginMsg', '该手机号不是管理员，或管理员身份已在 index.html 代码中取消', 'err');
   }
 
   saveAdminSession(admin);
@@ -681,7 +677,7 @@ function normalizeUser(u) {
     job,
     expire: String(u.expire ?? '58').trim() || '58',
     isVIP: u.isVIP === true || u.isVIP === 'true' || u.isVIP === '1' || u.isVIP === '是',
-    isAdmin: u.isAdmin === true || u.isAdmin === 'true' || u.isAdmin === '1' || u.isAdmin === '是'
+    isAdmin: false
   };
 }
 
@@ -734,6 +730,19 @@ async function loadRemoteList() {
       isAdmin: !!u.isAdmin
     }));
 
+    // 如果当前登录管理员已在 index.html 里被取消管理员，立即退出后台
+    if (currentAdmin) {
+      const stillAdmin = parsedUsers.some(u => u.phone === currentAdmin.phone && u.isAdmin);
+      if (!stillAdmin) {
+        clearAdminSession();
+        currentAdmin = null;
+        $('adminView').classList.add('hidden');
+        $('loginView').classList.remove('hidden');
+        showMsg('loginMsg', '你的管理员身份已在 index.html 代码中被取消，请重新登录', 'err');
+        return;
+      }
+    }
+
     renderList();
     setGlobalStatus(`✅ 名单已加载：共 ${parsedUsers.length} 人，BANK_DATA_VERSION = ${loadedVersion}`, 'ok');
   } catch (e) {
@@ -773,20 +782,25 @@ function renderList() {
       (u.isVIP ? '<span class="badge badge-vip">VIP</span>' : '') +
       (u.isAdmin ? '<span class="badge badge-admin">管理员</span>' : '') +
       `<span class="badge badge-expire">有效期:${escapeHtml(u.expire)}</span>`;
+
+    const actions = u.isAdmin
+      ? `<span style="font-size:12px;color:#999;">🔒 管理员账号只能在 GitHub 的 index.html 代码中修改/取消</span>`
+      : `
+        <button class="btn-blue btn-mini" data-action="edit"
+                data-phone="${escapeHtml(u.phone)}"
+                data-job="${escapeHtml(u.job)}">✏️ 修改</button>
+        <button class="btn-red btn-mini" data-action="delete"
+                data-phone="${escapeHtml(u.phone)}"
+                data-job="${escapeHtml(u.job)}">🗑️ 删除</button>
+      `;
+
     return `
       <div class="user-item">
         <div class="head">
           <span><span class="phone">${escapeHtml(u.phone)}</span> ｜ ${escapeHtml(u.name)} ${badges}</span>
           <span style="font-size:12px;color:#666;">${escapeHtml(u.job)}</span>
         </div>
-        <div class="actions">
-          <button class="btn-blue btn-mini" data-action="edit"
-                  data-phone="${escapeHtml(u.phone)}"
-                  data-job="${escapeHtml(u.job)}">✏️ 修改</button>
-          <button class="btn-red btn-mini" data-action="delete"
-                  data-phone="${escapeHtml(u.phone)}"
-                  data-job="${escapeHtml(u.job)}">🗑️ 删除</button>
-        </div>
+        <div class="actions">${actions}</div>
       </div>
     `;
   }).join('');
@@ -800,8 +814,17 @@ function renderList() {
       if (action === 'edit') {
         const u = parsedUsers.find(x => x.phone === phone && x.job === job)
                || parsedUsers.find(x => x.phone === phone);
+        if (u && u.isAdmin) {
+          setGlobalStatus('❌ 管理员账号只能在 GitHub 的 index.html 代码中修改或取消', 'err');
+          return;
+        }
         if (u) fillEditForm(u);
       } else if (action === 'delete') {
+        const target = parsedUsers.find(x => x.phone === phone && (!job || x.job === job));
+        if (target && target.isAdmin) {
+          setGlobalStatus('❌ 管理员账号只能在 GitHub 的 index.html 代码中修改或取消', 'err');
+          return;
+        }
         const msg = job
           ? `确定删除 ${phone}（${job}）这条记录吗？`
           : `确定删除手机号 ${phone} 的全部记录吗？`;
@@ -821,6 +844,11 @@ function escapeHtml(s) {
 
 /* ================= 新增 / 修改 ================= */
 function fillEditForm(u) {
+  if (u.isAdmin) {
+    setGlobalStatus('❌ 管理员账号只能在 GitHub 的 index.html 代码中修改或取消', 'err');
+    return;
+  }
+
   switchTab('edit');
   editingOriginal = { phone: u.phone, job: u.job };
   $('editOriginPhone').value = u.phone;
@@ -845,7 +873,6 @@ function fillEditForm(u) {
 
   $('editExpire').value = u.expire || '58';
   $('editVip').checked = !!u.isVIP;
-  $('editAdmin').checked = !!u.isAdmin;
 
   $('editConflictMode').value = 'replace';
   $('editConflictMode').disabled = true;
@@ -860,10 +887,15 @@ function resetEditForm() {
   $('editPanelTitle').textContent = '➕ 新增 / 修改用户';
   $('editPhone').value = '';
   $('editName').value = '';
-  $('editJob').value = $('editJob').options[0].value;
+
+  const sel = $('editJob');
+  Array.from(sel.options).forEach(opt => {
+    if (opt.value === '管理员') opt.remove();
+  });
+  sel.value = sel.options[0].value;
+
   $('editExpire').value = '58';
   $('editVip').checked = false;
-  $('editAdmin').checked = false;
   $('editConflictMode').disabled = false;
   $('editConflictMode').value = 'replace';
 }
@@ -878,8 +910,7 @@ async function submitSingleUser() {
       name: $('editName').value,
       job: $('editJob').value,
       expire: $('editExpire').value,
-      isVIP: $('editVip').checked,
-      isAdmin: $('editAdmin').checked
+      isVIP: $('editVip').checked
     });
 
     const isEdit = !!editingOriginal;
@@ -908,8 +939,16 @@ async function submitSingleUser() {
       if (origIdx < 0) {
         throw new Error(`原记录（${origPhone} ｜ ${origJob}）已不存在，可能已被其他管理员修改或删除，请刷新名单后重试`);
       }
+      if (users[origIdx].isAdmin) {
+        throw new Error('管理员账号只能在 GitHub 仓库的 index.html 代码中修改或取消，后台不可操作');
+      }
 
       users.splice(origIdx, 1);
+
+      // 目标手机号若是管理员，也禁止修改撞号
+      if (users.some(x => x.phone === u.phone && x.isAdmin)) {
+        throw new Error('目标手机号为管理员账号，管理员只能在 GitHub 仓库的 index.html 代码中修改或取消');
+      }
 
       const targetIdx = users.findIndex(x => x.phone === u.phone && x.job === u.job);
       if (targetIdx >= 0) {
@@ -922,6 +961,10 @@ async function submitSingleUser() {
     } else {
       const mode = $('editConflictMode').value;
       const existingSamePhone = users.filter(x => x.phone === u.phone);
+
+      if (existingSamePhone.some(x => x.isAdmin)) {
+        throw new Error('该手机号为管理员账号，管理员只能在 GitHub 仓库的 index.html 代码中修改或取消');
+      }
 
       if (existingSamePhone.length > 0) {
         if (mode === 'replace') {
@@ -979,6 +1022,15 @@ async function doDeleteByPhone(phone, job = null) {
     const parsed = parseUsersFromHtml(html);
     const before = parsed.users.length;
 
+    const isAdminTarget = parsed.users.some(x => {
+      const samePhone = String(x.phone || '').trim() === phone;
+      const sameJob = !job || String(x.job || '').trim() === job;
+      return samePhone && sameJob && (x.isAdmin === true || x.isAdmin === 'true');
+    });
+    if (isAdminTarget) {
+      throw new Error('管理员账号只能在 GitHub 仓库的 index.html 代码中删除或取消，后台不可删除');
+    }
+
     let users;
     if (job) {
       users = parsed.users.filter(x => !(String(x.phone || '').trim() === phone && String(x.job || '').trim() === job));
@@ -1019,7 +1071,7 @@ function parseBatchText(text) {
   if (t.startsWith('[')) {
     const arr = JSON.parse(t);
     if (!Array.isArray(arr)) throw new Error('JSON 必须是数组');
-    return arr.map(normalizeUser);
+    return arr.map(item => normalizeUser({ ...item, isAdmin: false }));
   }
   const lines = t.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
   return lines.map(line => {
@@ -1031,7 +1083,7 @@ function parseBatchText(text) {
       job: p[2],
       expire: p[3] || '58',
       isVIP: p[4],
-      isAdmin: p[5]
+      isAdmin: false
     });
   });
 }
@@ -1055,6 +1107,13 @@ async function submitBatch() {
       isVIP: !!x.isVIP,
       isAdmin: !!x.isAdmin
     }));
+
+    const adminPhones = new Set(users.filter(x => x.isAdmin).map(x => x.phone));
+    for (const u of incoming) {
+      if (adminPhones.has(u.phone)) {
+        throw new Error(`批量中包含管理员手机号 ${u.phone}，管理员只能在 GitHub 仓库的 index.html 代码中修改或取消`);
+      }
+    }
 
     let added = 0, updated = 0;
     incoming.forEach(u => {
