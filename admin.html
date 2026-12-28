@@ -72,16 +72,23 @@
   .badge-vip { background: #fff7e6; color: #d46b08; border: 1px solid #ffd591; }
   .badge-admin { background: #f9f0ff; color: #531dab; border: 1px solid #d3adf7; }
   .badge-expire { background: #e6f7ff; color: #0050b3; border: 1px solid #91d5ff; }
+  .badge-long { background: #f6ffed; color: #237804; border: 1px solid #b7eb8f; }
   .user-item {
     border: 1px solid #eee; border-radius: 10px; padding: 10px 12px;
     margin-bottom: 8px; background: #fafafa; font-size: 13px; line-height: 1.6;
   }
   .user-item .head {
     display: flex; justify-content: space-between; align-items: center;
-    gap: 6px; flex-wrap: wrap; margin-bottom: 4px;
+    gap: 6px; flex-wrap: wrap; margin-bottom: 6px;
   }
   .user-item .phone { font-weight: 700; color: #1890ff; }
-  .user-item .actions { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+  .job-row {
+    display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+    padding: 6px 8px; margin-top: 5px; background: #fff;
+    border: 1px solid #f0f0f0; border-radius: 8px; font-size: 12px;
+  }
+  .job-row .job-name { font-weight: 600; color: #333; }
+  .job-row .job-actions { margin-left: auto; display: flex; gap: 4px; }
   .summary-bar {
     background: #f9f0ff; border: 1px solid #d3adf7; color: #531dab;
     border-radius: 8px; padding: 8px 10px; font-size: 12px;
@@ -100,6 +107,32 @@
   .switch-box input { width: 20px; height: 20px; }
   .hint { font-size: 12px; color: #999; line-height: 1.5; margin-top: 6px; }
   .empty { text-align: center; padding: 24px 10px; color: #999; font-size: 13px; }
+
+  /* 多选工种 */
+  .job-checks {
+    display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px;
+  }
+  .job-check-item {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 9px 12px; border: 1px solid #d9d9d9; border-radius: 10px;
+    background: #fff; font-size: 14px; color: #333;
+    cursor: pointer; user-select: none; margin: 0;
+  }
+  .job-check-item input {
+    width: 18px; height: 18px; accent-color: #722ed1; margin: 0;
+  }
+  .job-check-item:has(input:checked) {
+    border-color: #722ed1; background: #f9f0ff; color: #531dab; font-weight: 600;
+  }
+
+  /* 自定义 Confirm */
+  .thk-confirm-overlay { position: fixed; inset: 0; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; z-index: 9999; padding: 20px; }
+  .thk-confirm-box { background: #fff; border-radius: 12px; padding: 22px; max-width: 320px; width: 100%; box-shadow: 0 4px 20px rgba(0,0,0,.25); }
+  .thk-confirm-msg { font-size: 15px; color: #333; margin-bottom: 20px; line-height: 1.6; text-align: center; word-break: break-word; }
+  .thk-confirm-btns { display: flex; gap: 10px; }
+  .thk-confirm-btns button { flex: 1; padding: 10px; border-radius: 8px; font-size: 14px; cursor: pointer; border: none; }
+  .thk-confirm-cancel { background: #f0f0f0; color: #666; }
+  .thk-confirm-ok { background: #1890ff; color: #fff; }
 </style>
 </head>
 <body>
@@ -113,7 +146,7 @@
     <label for="loginPhone">管理员手机号</label>
     <input type="tel" id="loginPhone" maxlength="11" inputmode="numeric" placeholder="请输入11位手机号">
 
-    <label for="loginPwd">密码</label>
+    <label for="loginPwd">密码（手机号后6位）</label>
     <input type="password" id="loginPwd" maxlength="6" inputmode="numeric" placeholder="请输入密码">
 
     <button class="btn-purple" id="loginBtn" type="button">登录后台</button>
@@ -127,7 +160,7 @@
   <div class="topbar">
     <div class="topbar-info">
       👤 <b id="curAdminName">--</b>（<span id="curAdminPhone">--</span>）<br>
-      <span style="font-size:12px;color:#888;">BANK_DATA_VERSION：<b id="curBankVer">--</b> ｜ 名单人数：<b id="curUserCount">--</b></span><br>
+      <span style="font-size:12px;color:#888;">BANK_DATA_VERSION：<b id="curBankVer">--</b> ｜ 手机号数 / 记录数：<b id="curUserCount">--</b></span><br>
       <span style="font-size:12px;color:#888;">本机免登录有效期至：<b id="curSessionExpire">--</b></span>
     </div>
     <button class="btn-red btn-mini" id="logoutBtn" type="button">退出登录</button>
@@ -168,19 +201,24 @@
 
       <label>手机号（11位）</label>
       <input type="tel" id="editPhone" maxlength="11" inputmode="numeric" placeholder="13800000000">
-      <div class="hint">从列表点「修改」进入时，改手机号/姓名/工种后提交，会先删除原记录再写入新记录。</div>
+      <div class="hint">从列表点「修改」进入时，会自动勾选该手机号已有工种；可勾选/取消勾选后提交。</div>
 
       <label>姓名</label>
       <input type="text" id="editName" placeholder="姓名">
 
-      <label>工种</label>
-      <select id="editJob">
-        <option value="场（厂）内专用车">场（厂）内专用车</option>
-        <option value="安全管理员">安全管理员</option>
-        <option value="流动式起重机">流动式起重机</option>
-        <option value="起重机指挥">起重机指挥</option>
-        <option value="起重机司机">起重机司机</option>
-      </select>
+      <label>工种（可多选）</label>
+      <div id="editJobChecks" class="job-checks">
+        <label class="job-check-item"><input type="checkbox" value="场（厂）内专用车">场（厂）内专用车</label>
+        <label class="job-check-item"><input type="checkbox" value="安全管理员">安全管理员</label>
+        <label class="job-check-item"><input type="checkbox" value="流动式起重机">流动式起重机</label>
+        <label class="job-check-item"><input type="checkbox" value="起重机指挥">起重机指挥</label>
+        <label class="job-check-item"><input type="checkbox" value="起重机司机">起重机司机</label>
+      </div>
+      <div class="row" style="margin-top:8px;">
+        <button class="btn-gray btn-mini" id="selectAllJobsBtn" type="button" style="flex:1;padding:8px;">全选工种</button>
+        <button class="btn-gray btn-mini" id="clearAllJobsBtn" type="button" style="flex:1;padding:8px;">清空勾选</button>
+      </div>
+      <div class="hint">保存时会把下面填写的有效期和 VIP 统一应用到本次勾选的所有工种。</div>
 
       <label>有效期（58 / 38 / 长期）</label>
       <input type="text" id="editExpire" value="58" placeholder="58">
@@ -189,11 +227,13 @@
         <label class="switch-box"><span>VIP</span><input type="checkbox" id="editVip"></label>
       </div>
 
-      <label>同手机号已存在时（仅新增模式生效）</label>
-      <select id="editConflictMode">
-        <option value="replace">覆盖该手机号全部记录</option>
-        <option value="append">仅更新同工种，或追加为多工种</option>
-      </select>
+      <div id="conflictModeWrap">
+        <label>同手机号已存在时（仅新增模式生效）</label>
+        <select id="editConflictMode">
+          <option value="append">仅更新勾选的同工种，或追加为多工种（推荐）</option>
+          <option value="replace">覆盖该手机号全部记录</option>
+        </select>
+      </div>
 
       <button class="btn-green" id="saveUserBtn" type="button">🚀 提交并自动更新 GitHub（版本号 +1）</button>
       <button class="btn-gray" id="resetEditBtn" type="button">清空表单 / 退出修改模式</button>
@@ -201,11 +241,11 @@
 
     <!-- 3. 删除 -->
     <div id="panelDelete" class="hidden">
-      <h3>🗑️ 删除用户</h3>
-      <label>要删除的手机号（会删除该手机号的全部记录）</label>
+      <h3>🗑️ 删除用户（按手机号）</h3>
+      <label>要删除的手机号（会删除该手机号的全部工种记录）</label>
       <input type="tel" id="delPhoneInput" maxlength="11" inputmode="numeric" placeholder="请输入11位手机号">
       <button class="btn-red" id="deleteUserBtn" type="button">确认删除并更新 GitHub（版本号 +1）</button>
-      <div class="hint">也可以在上方「显示名单」里直接点对应记录的「删除」按钮。管理员账号不可在后台删除。</div>
+      <div class="hint">也可以在上方「显示名单」里点某个工种行的「删此工种」只删一条，或点「删除全部」删整个手机号。管理员账号不可在后台删除。</div>
     </div>
 
     <!-- 4. 批量 -->
@@ -214,7 +254,8 @@
       <div class="hint" style="margin-bottom:6px;">
         支持两种格式：<br>
         ① JSON 数组：<code>[{"phone":"138...","name":"张三","job":"场（厂）内专用车","expire":"58","isVIP":true}]</code><br>
-        ② 每行一条：<code>手机号,姓名,工种,有效期,VIP</code>
+        ② 每行一条：<code>手机号,姓名,工种,有效期,VIP</code><br>
+        按「手机号 + 工种」去重：已存在则更新，不存在则追加，不影响该手机号其他工种。
       </div>
       <textarea id="batchInput" placeholder="13800000001,张三,场（厂）内专用车,58,true"></textarea>
       <button class="btn-green" id="batchSubmitBtn" type="button">📦 批量更新并自动同步 GitHub（版本号 +1）</button>
@@ -295,17 +336,7 @@ const safeStorage = (() => {
 const ADMIN_CFG_KEY = 'thk_admin_portal_cfg_v1';
 const ADMIN_SESSION_KEY = 'thk_admin_session_v1';
 const ADMIN_SESSION_DAYS = 58;
-const SECOND_PASSWORD = String.fromCharCode(49, 49, 49, 49, 54, 56, 56, 56);
-
-// 允许读取现有管理员记录中的“管理员”工种，但界面下拉不提供该选项
-const JOB_LIST = [
-  '场（厂）内专用车',
-  '安全管理员',
-  '流动式起重机',
-  '起重机指挥',
-  '起重机司机',
-  '管理员'
-];
+const SECOND_PASSWORD = String.fromCharCode(49, 49, 49, 49, 54, 56, 56, 56); // 11116888
 
 let currentAdmin = null;
 let adminCfg = {};
@@ -315,7 +346,80 @@ let loadedSha = '';
 let parsedUsers = [];
 let loadedVersion = '';
 let busy = false;
-let editingOriginal = null;
+
+/* ================= 工具函数 ================= */
+function escapeHtml(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function showMsg(id, msg, type = 'info') {
+  const el = $(id);
+  if (!el) return;
+  el.style.display = 'block';
+  el.className = 'status ' + type;
+  el.textContent = msg;
+}
+function hideMsg(id) {
+  const el = $(id);
+  if (el) el.style.display = 'none';
+}
+function setGlobalStatus(msg, type = 'info') {
+  const el = $('globalStatus');
+  el.style.display = 'block';
+  el.className = 'status ' + type;
+  el.textContent = msg;
+}
+function clearGlobalStatus() {
+  const el = $('globalStatus');
+  el.style.display = 'none';
+}
+
+function b64ToUtf8(b64) {
+  const clean = b64.replace(/\s/g, '');
+  const bin = atob(clean);
+  const bytes = Uint8Array.from(bin, c => c.charCodeAt(0));
+  return new TextDecoder('utf-8').decode(bytes);
+}
+function utf8ToB64(str) {
+  const bytes = new TextEncoder().encode(str);
+  let bin = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    bin += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(bin);
+}
+
+function formatDateTime(ts) {
+  const d = new Date(ts);
+  if (isNaN(d.getTime())) return '--';
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mm = String(d.getMinutes()).padStart(2, '0');
+  return `${y}-${m}-${day} ${hh}:${mm}`;
+}
+
+function showConfirm(msg, onOk, onCancel) {
+  const existing = document.querySelector('.thk-confirm-overlay');
+  if (existing) existing.remove();
+  const overlay = document.createElement('div');
+  overlay.className = 'thk-confirm-overlay';
+  overlay.innerHTML = `
+    <div class="thk-confirm-box">
+      <div class="thk-confirm-msg">${escapeHtml(msg)}</div>
+      <div class="thk-confirm-btns">
+        <button class="thk-confirm-cancel" type="button">取消</button>
+        <button class="thk-confirm-ok" type="button">确定</button>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(overlay);
+  overlay.querySelector('.thk-confirm-cancel').onclick = () => { overlay.remove(); if (onCancel) onCancel(); };
+  overlay.querySelector('.thk-confirm-ok').onclick = () => { overlay.remove(); if (onOk) onOk(); };
+  overlay.onclick = (e) => { if (e.target === overlay) { overlay.remove(); if (onCancel) onCancel(); } };
+}
 
 /* ================= 58天管理员登录态 ================= */
 function saveAdminSession(admin) {
@@ -360,55 +464,6 @@ function clearAdminSession() {
   safeStorage.removeItem(ADMIN_SESSION_KEY);
 }
 
-function formatDateTime(ts) {
-  const d = new Date(ts);
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  const hh = String(d.getHours()).padStart(2, '0');
-  const mm = String(d.getMinutes()).padStart(2, '0');
-  return `${y}-${m}-${day} ${hh}:${mm}`;
-}
-
-/* ================= 工具函数 ================= */
-function showMsg(id, msg, type = 'info') {
-  const el = $(id);
-  if (!el) return;
-  el.style.display = 'block';
-  el.className = 'status ' + type;
-  el.textContent = msg;
-}
-function hideMsg(id) {
-  const el = $(id);
-  if (el) el.style.display = 'none';
-}
-function setGlobalStatus(msg, type = 'info') {
-  const el = $('globalStatus');
-  el.style.display = 'block';
-  el.className = 'status ' + type;
-  el.textContent = msg;
-}
-function clearGlobalStatus() {
-  const el = $('globalStatus');
-  el.style.display = 'none';
-}
-
-function b64ToUtf8(b64) {
-  const clean = b64.replace(/\s/g, '');
-  const bin = atob(clean);
-  const bytes = Uint8Array.from(bin, c => c.charCodeAt(0));
-  return new TextDecoder('utf-8').decode(bytes);
-}
-function utf8ToB64(str) {
-  const bytes = new TextEncoder().encode(str);
-  let bin = '';
-  const chunk = 0x8000;
-  for (let i = 0; i < bytes.length; i += chunk) {
-    bin += String.fromCharCode(...bytes.subarray(i, i + chunk));
-  }
-  return btoa(bin);
-}
-
 /* ================= 配置存取 ================= */
 function loadAdminCfg() {
   try {
@@ -424,13 +479,25 @@ function loadAdminCfg() {
 }
 
 function getCfg(needToken = true) {
-  const repo = $('cfgRepo').value.trim().replace(/^https?:\/\/github\.com\//i, '').replace(/\.git$/i, '');
-  const branch = $('cfgBranch').value.trim() || 'main';
-  const path = $('cfgPath').value.trim() || 'index.html';
-  const token = $('cfgToken').value.trim();
+  const repo = ($('cfgRepo').value || '').trim().replace(/^https?:\/\/github\.com\//i, '').replace(/\.git$/i, '');
+  const branch = ($('cfgBranch').value || 'main').trim();
+  const path = ($('cfgPath').value || 'index.html').trim();
+  const token = ($('cfgToken').value || '').trim();
   if (!/^[^/\s]+\/[^/\s]+$/.test(repo)) throw new Error('请填写正确的仓库 owner/repo');
   if (needToken && !token) throw new Error('请填写 GitHub Token');
   return { repo, branch, path, token };
+}
+
+function getCfgSafe() {
+  try {
+    const repo = ($('cfgRepo').value || '').trim().replace(/^https?:\/\/github\.com\//i, '').replace(/\.git$/i, '');
+    const token = ($('cfgToken').value || '').trim();
+    if (!repo || !token) return null;
+    if (!/^[^/\s]+\/[^/\s]+$/.test(repo)) return null;
+    const branch = ($('cfgBranch').value || 'main').trim();
+    const path = ($('cfgPath').value || 'index.html').trim();
+    return { repo, branch, path, token };
+  } catch (e) { return null; }
 }
 
 function saveCfg() {
@@ -441,179 +508,59 @@ function saveCfg() {
     if (safeStorage.isPersistent) {
       setGlobalStatus('✅ GitHub 仓库配置已保存到本机浏览器', 'ok');
     } else {
-      setGlobalStatus('✅ 配置已保存在当前会话内存中（当前为沙盒/预览环境，刷新页面后需重新填写 Token）', 'warn');
+      setGlobalStatus('✅ 配置已保存（当前环境为临时存储，关闭页面后失效）', 'warn');
     }
-    return true;
   } catch (e) {
-    setGlobalStatus('❌ ' + e.message, 'err');
-    return false;
+    setGlobalStatus('❌ 保存配置失败：' + e.message, 'err');
   }
 }
 
-/* ================= 读取线上 index.html（唯一管理员身份来源） ================= */
-async function fetchPublicIndexHtml() {
-  const saved = adminCfg || {};
-  const repo = saved.repo || 'jrh168/thk-app';
-  const branch = saved.branch || 'main';
-  const urls = [
-    `https://raw.githubusercontent.com/${repo}/${branch}/index.html?t=${Date.now()}`,
-    `https://jrh168.github.io/thk-app/index.html?t=${Date.now()}`,
-    `./index.html?t=${Date.now()}`,
-    `https://cdn.jsdelivr.net/gh/${repo}@${branch}/index.html`
-  ];
-  for (const url of urls) {
-    try {
-      const res = await fetch(url, { cache: 'no-store' });
-      if (res.ok) {
-        const text = await res.text();
-        if (text.includes('EMBEDDED_USERS')) return text;
-      }
-    } catch (e) {}
-  }
-  return '';
-}
-
-/* ================= 进入后台 ================= */
-async function enterAdminView(admin, sessionExpireAt, fromAuto) {
-  currentAdmin = admin;
-  $('loginView').classList.add('hidden');
-  $('adminView').classList.remove('hidden');
-  $('curAdminName').textContent = admin.name || '管理员';
-  $('curAdminPhone').textContent = admin.phone;
-  $('curSessionExpire').textContent = sessionExpireAt ? formatDateTime(sessionExpireAt) : '--';
-
-  loadAdminCfg();
-
-  if (adminCfg.repo && adminCfg.token) {
-    setGlobalStatus(fromAuto ? '⏳ 已自动恢复管理员登录（58天有效），正在加载 GitHub 名单...' : '⏳ 正在自动加载 GitHub 名单...', 'info');
-    await loadRemoteList();
-  } else {
-    setGlobalStatus('ℹ️ 已识别管理员身份。尚未配置 GitHub 仓库，请进入「系统设置」输入二次密码后配置 Token。', 'info');
-  }
-}
-
-/* ================= 登录验证（严格以 index.html 中的 isAdmin 为准） ================= */
-async function tryLogin() {
-  hideMsg('loginMsg');
-  const phone = $('loginPhone').value.trim();
-  const pwd = $('loginPwd').value.trim();
-
-  if (!/^1[3-9]\d{9}$/.test(phone)) {
-    return showMsg('loginMsg', '请输入正确的11位手机号', 'err');
-  }
-  if (pwd !== phone.slice(-6)) {
-    return showMsg('loginMsg', '密码错误', 'err');
-  }
-
-  let admin = null;
-  let fetchedAny = false;
-
-  // 1. 有 Token 时先通过 GitHub API 读取 index.html
+async function testCfg() {
+  if (busy) return;
+  busy = true;
   try {
-    const saved = JSON.parse(safeStorage.getItem(ADMIN_CFG_KEY) || '{}');
-    if (saved.repo && saved.token) {
-      const { html } = await ghFetchFile({
-        repo: saved.repo,
-        branch: saved.branch || 'main',
-        path: saved.path || 'index.html',
-        token: saved.token
-      });
-      fetchedAny = true;
-      const parsed = parseUsersFromHtml(html);
-      const found = parsed.users.find(u => String(u.phone).trim() === phone && (u.isAdmin === true || u.isAdmin === 'true'));
-      if (found) {
-        admin = {
-          phone: String(found.phone).trim(),
-          name: String(found.name || '').trim(),
-          job: String(found.job || '').trim(),
-          expire: String(found.expire || '长期'),
-          isVIP: !!found.isVIP,
-          isAdmin: true
-        };
-      }
-    }
-  } catch (e) {}
-
-  // 2. 未找到则通过公开地址读取线上 index.html
-  if (!admin) {
-    try {
-      const html = await fetchPublicIndexHtml();
-      if (html) {
-        fetchedAny = true;
-        const parsed = parseUsersFromHtml(html);
-        const found = parsed.users.find(u => String(u.phone).trim() === phone && (u.isAdmin === true || u.isAdmin === 'true'));
-        if (found) {
-          admin = {
-            phone: String(found.phone).trim(),
-            name: String(found.name || '').trim(),
-            job: String(found.job || '').trim(),
-            expire: String(found.expire || '长期'),
-            isVIP: !!found.isVIP,
-            isAdmin: true
-          };
-        }
-      }
-    } catch (e) {}
+    const cfg = getCfg(true);
+    setGlobalStatus('正在测试连接...', 'info');
+    const { content } = await githubGet(cfg);
+    setGlobalStatus(`✅ 连接成功，文件大小 ${content.length} 字符`, 'ok');
+  } catch (e) {
+    setGlobalStatus('❌ 连接失败：' + e.message, 'err');
+  } finally {
+    busy = false;
   }
-
-  if (!fetchedAny) {
-    return showMsg('loginMsg', '无法读取线上 index.html 管理员名单，请检查网络或系统设置中的仓库/Token 配置', 'err');
-  }
-
-  if (!admin || admin.isAdmin !== true) {
-    return showMsg('loginMsg', '该手机号不是管理员，或管理员身份已在 index.html 代码中取消', 'err');
-  }
-
-  saveAdminSession(admin);
-  const saved = getSavedAdminSession();
-  await enterAdminView(admin, saved ? saved.expireAt : null, false);
 }
 
-function logout() {
-  clearAdminSession();
-  currentAdmin = null;
-  settingsUnlocked = false;
-  loadedHtml = '';
-  loadedSha = '';
-  parsedUsers = [];
-  loadedVersion = '';
-  editingOriginal = null;
-  resetEditForm();
-  $('loginPwd').value = '';
-  $('adminView').classList.add('hidden');
-  $('loginView').classList.remove('hidden');
-  $('settingsLocked').classList.remove('hidden');
-  $('settingsUnlocked').classList.add('hidden');
-  hideMsg('secondPwdMsg');
-  clearGlobalStatus();
-  switchTab('list');
-}
-
-/* ================= GitHub 读写 ================= */
-async function ghFetchFile(cfg) {
+/* ================= GitHub API ================= */
+function buildContentsUrl(cfg) {
   const pathEncoded = cfg.path.split('/').map(encodeURIComponent).join('/');
-  const url = `https://api.github.com/repos/${cfg.repo}/contents/${pathEncoded}?ref=${encodeURIComponent(cfg.branch)}`;
+  return `https://api.github.com/repos/${cfg.repo}/contents/${pathEncoded}`;
+}
+
+async function githubGet(cfg) {
+  const url = `${buildContentsUrl(cfg)}?ref=${encodeURIComponent(cfg.branch)}&t=${Date.now()}`;
   const res = await fetch(url, {
     headers: {
       'Authorization': `Bearer ${cfg.token}`,
       'Accept': 'application/vnd.github+json'
-    },
-    cache: 'no-store'
+    }
   });
   if (!res.ok) {
-    const t = await res.text();
-    throw new Error(`读取 GitHub 文件失败：HTTP ${res.status} ${t.slice(0, 160)}`);
+    let txt = '';
+    try { txt = await res.text(); } catch (e) {}
+    throw new Error(`获取文件失败：HTTP ${res.status} ${txt.slice(0, 200)}`);
   }
   const data = await res.json();
-  if (!data.content || data.encoding !== 'base64') {
-    throw new Error('GitHub 返回内容格式异常');
-  }
-  return { html: b64ToUtf8(data.content), sha: data.sha };
+  return { content: b64ToUtf8(data.content), sha: data.sha };
 }
 
-async function ghUpdateFile(cfg, newHtml, oldSha, message) {
-  const pathEncoded = cfg.path.split('/').map(encodeURIComponent).join('/');
-  const url = `https://api.github.com/repos/${cfg.repo}/contents/${pathEncoded}`;
+async function githubPut(cfg, content, sha, message) {
+  const url = buildContentsUrl(cfg);
+  const body = {
+    message: message || 'update from admin',
+    content: utf8ToB64(content),
+    branch: cfg.branch,
+    sha: sha
+  };
   const res = await fetch(url, {
     method: 'PUT',
     headers: {
@@ -621,633 +568,651 @@ async function ghUpdateFile(cfg, newHtml, oldSha, message) {
       'Accept': 'application/vnd.github+json',
       'Content-Type': 'application/json'
     },
-    body: JSON.stringify({
-      message: message || 'chore: update EMBEDDED_USERS and bump BANK_DATA_VERSION',
-      content: utf8ToB64(newHtml),
-      sha: oldSha,
-      branch: cfg.branch
-    })
+    body: JSON.stringify(body)
   });
   if (!res.ok) {
-    const t = await res.text();
-    throw new Error(`提交 GitHub 失败：HTTP ${res.status} ${t.slice(0, 200)}`);
+    let txt = '';
+    try { txt = await res.text(); } catch (e) {}
+    throw new Error(`提交失败：HTTP ${res.status} ${txt.slice(0, 300)}`);
   }
-  return await res.json();
+  return res.json();
 }
 
-/* ================= 解析 / 修改 index.html ================= */
-function parseUsersFromHtml(html) {
-  const startMarker = 'const EMBEDDED_USERS = [';
-  const startIdx = html.indexOf(startMarker);
-  if (startIdx === -1) throw new Error('文件中未找到 const EMBEDDED_USERS = [');
-  const arrayStart = startIdx + startMarker.length;
-
-  let endIdx = html.indexOf('\n];', arrayStart);
-  if (endIdx === -1) {
-    const m = html.slice(arrayStart).match(/\r?\n\s*\];/);
-    if (m && typeof m.index === 'number') {
-      endIdx = arrayStart + m.index;
-    } else {
-      endIdx = html.indexOf('];', arrayStart);
-      if (endIdx === -1) throw new Error('未找到 EMBEDDED_USERS 结束标记 ];');
-    }
-  }
-
-  let raw = html.slice(arrayStart, endIdx).trim();
-  raw = raw.replace(/,\s*$/, '');
-  let users = [];
+/* ================= 从 index.html 提取/写入 EMBEDDED_USERS ================= */
+function extractUsersFromHtml(html) {
+  const re = /const\s+EMBEDDED_USERS\s*=\s*(\[[\s\S]*?\]);/;
+  const m = html.match(re);
+  if (!m) throw new Error('index.html 中未找到 EMBEDDED_USERS');
+  let arr;
   try {
-    users = raw ? JSON.parse('[' + raw + ']') : [];
+    arr = JSON.parse(m[1]);
   } catch (e) {
-    throw new Error('解析 EMBEDDED_USERS 失败，请检查 JSON 格式：' + e.message);
+    throw new Error('EMBEDDED_USERS JSON 解析失败：' + e.message);
   }
-  return { users, arrayStart, endIdx };
+  if (!Array.isArray(arr)) throw new Error('EMBEDDED_USERS 不是数组');
+  return arr;
 }
 
-function normalizeUser(u) {
-  const phone = String(u.phone ?? '').trim();
-  if (!/^1\d{10}$/.test(phone)) throw new Error('手机号格式错误：' + phone);
-  const name = String(u.name ?? '').trim();
-  if (!name) throw new Error('姓名不能为空');
-  const job = String(u.job ?? '').trim();
-  if (!JOB_LIST.includes(job)) throw new Error('工种不在允许范围：' + job);
+function replaceUsersInHtml(html, users) {
+  const re = /(const\s+EMBEDDED_USERS\s*=\s*)(\[[\s\S]*?\])(;)/;
+  if (!re.test(html)) throw new Error('未找到 EMBEDDED_USERS 替换位置');
+  return html.replace(re, (m, p1, p2, p3) => p1 + JSON.stringify(users, null, 2) + p3);
+}
+
+function bumpVersion(html) {
+  const re = /(const\s+BANK_DATA_VERSION\s*=\s*")([^"]*)(")/;
+  const m = html.match(re);
+  if (!m) return { html, oldVer: '', newVer: '' };
+  const oldVer = m[2];
+  let newVer;
+  const vm = oldVer.match(/^(.*_)(\d+)$/);
+  if (vm) {
+    newVer = vm[1] + (parseInt(vm[2], 10) + 1);
+  } else {
+    newVer = oldVer + '_' + Date.now();
+  }
+  return {
+    html: html.replace(re, (a, p1, p2, p3) => p1 + newVer + p3),
+    oldVer,
+    newVer
+  };
+}
+
+/* ================= 名单加载与提交 ================= */
+async function loadUsersFromRemote() {
+  const cfg = getCfg(true);
+  const { content, sha } = await githubGet(cfg);
+  loadedHtml = content;
+  loadedSha = sha;
+  parsedUsers = extractUsersFromHtml(content);
+  const m = content.match(/const\s+BANK_DATA_VERSION\s*=\s*"([^"]*)"/);
+  loadedVersion = m ? m[1] : '';
+  return parsedUsers;
+}
+
+async function saveUsersToRemote(newUsers, message) {
+  const cfg = getCfg(true);
+  const { html: bumpedHtml, oldVer, newVer } = bumpVersion(loadedHtml);
+  const finalHtml = replaceUsersInHtml(bumpedHtml, newUsers);
+  await githubPut(cfg, finalHtml, loadedSha, `${message || 'admin update'} (${oldVer} -> ${newVer})`);
+  loadedHtml = finalHtml;
+  parsedUsers = newUsers;
+  loadedVersion = newVer;
+  try {
+    const { sha } = await githubGet(cfg);
+    loadedSha = sha;
+  } catch (e) {}
+}
+
+function groupUsers(users) {
+  const map = new Map();
+  users.forEach(u => {
+    const phone = String(u.phone || '').trim();
+    if (!phone) return;
+    if (!map.has(phone)) map.set(phone, []);
+    map.get(phone).push(u);
+  });
+  return map;
+}
+
+function normalizeUserRecord(u) {
+  if (!u || typeof u !== 'object') return null;
+  const phone = String(u.phone || '').trim();
+  if (!/^1\d{10}$/.test(phone)) return null;
+  const name = String(u.name || '').trim();
+  const job = String(u.job || '').trim();
+  if (!name || !job) return null;
   return {
     phone,
     name,
     job,
-    expire: String(u.expire ?? '58').trim() || '58',
-    isVIP: u.isVIP === true || u.isVIP === 'true' || u.isVIP === '1' || u.isVIP === '是',
-    isAdmin: false
+    expire: String(u.expire || '58').trim(),
+    isVIP: u.isVIP === true,
+    isAdmin: u.isAdmin === true
   };
 }
 
-function formatUserLine(u) {
-  return `  { "phone": ${JSON.stringify(u.phone)}, "name": ${JSON.stringify(u.name)}, "job": ${JSON.stringify(u.job)}, "expire": ${JSON.stringify(u.expire)}, "isVIP": ${u.isVIP ? 'true' : 'false'}, "isAdmin": ${u.isAdmin ? 'true' : 'false'} }`;
+function parseBatchInput(text) {
+  const t = String(text || '').trim();
+  if (!t) throw new Error('输入为空');
+  if (t.startsWith('[')) {
+    let arr;
+    try { arr = JSON.parse(t); } catch (e) { throw new Error('JSON 解析失败：' + e.message); }
+    if (!Array.isArray(arr)) throw new Error('JSON 不是数组');
+    return arr.map(normalizeUserRecord).filter(Boolean);
+  }
+  const lines = t.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+  return lines.map(line => {
+    const parts = line.split(',').map(s => s.trim());
+    if (parts.length < 3) throw new Error('CSV 格式错误：' + line);
+    const [phone, name, job, expire, isVIP] = parts;
+    return normalizeUserRecord({
+      phone, name, job,
+      expire: expire || '58',
+      isVIP: /^(true|1|yes|是)$/i.test(isVIP || ''),
+      isAdmin: false
+    });
+  }).filter(Boolean);
 }
 
-function rebuildHtml(html, parsed, users) {
-  const body = '\n' + users.map(formatUserLine).join(',\n');
-  return html.slice(0, parsed.arrayStart) + body + html.slice(parsed.endIdx);
+/* ================= 工种勾选辅助 ================= */
+function getSelectedJobs() {
+  const boxes = document.querySelectorAll('#editJobChecks input[type="checkbox"]');
+  const jobs = [];
+  boxes.forEach(b => { if (b.checked) jobs.push(b.value); });
+  return jobs;
 }
 
-function bumpBankVersion(html) {
-  const re = /(const\s+BANK_DATA_VERSION\s*=\s*["']v\d{8}_)(\d+)(["'])/;
-  const m = html.match(re);
-  if (!m) return { html, oldVer: null, newVer: null };
-  const prefix = m[1].match(/v\d{8}_/)[0];
-  const oldVer = prefix + m[2];
-  const nextNum = parseInt(m[2], 10) + 1;
-  const newVer = prefix + nextNum;
-  const updated = html.replace(re, (full, p1, num, p3) => `${p1}${nextNum}${p3}`);
-  return { html: updated, oldVer, newVer };
+function setSelectedJobs(jobs) {
+  const set = new Set(jobs || []);
+  const boxes = document.querySelectorAll('#editJobChecks input[type="checkbox"]');
+  boxes.forEach(b => { b.checked = set.has(b.value); });
 }
 
-function extractVersion(html) {
-  const m = html.match(/const\s+BANK_DATA_VERSION\s*=\s*["'](v\d{8}_\d+)["']/);
-  return m ? m[1] : '未找到';
+/* ================= 界面切换 ================= */
+function switchTab(tab) {
+  document.querySelectorAll('.tab').forEach(el => el.classList.toggle('active', el.dataset.tab === tab));
+  const panels = { list: 'panelList', edit: 'panelEdit', delete: 'panelDelete', batch: 'panelBatch', settings: 'panelSettings' };
+  Object.keys(panels).forEach(t => {
+    const el = $(panels[t]);
+    if (el) el.classList.toggle('hidden', t !== tab);
+  });
 }
 
-/* ================= 加载与渲染名单 ================= */
-async function loadRemoteList() {
-  if (busy) return;
-  try {
-    busy = true;
-    const cfg = getCfg(true);
-    setGlobalStatus('⏳ 正在读取 GitHub 名单...', 'info');
+function showAdminView() {
+  $('loginView').classList.add('hidden');
+  $('adminView').classList.remove('hidden');
+  $('curAdminName').textContent = currentAdmin.name;
+  $('curAdminPhone').textContent = currentAdmin.phone;
 
-    const { html, sha } = await ghFetchFile(cfg);
-    loadedHtml = html;
-    loadedSha = sha;
-    loadedVersion = extractVersion(html);
+  const sess = getSavedAdminSession();
+  $('curSessionExpire').textContent = sess ? formatDateTime(sess.expireAt) : '--';
 
-    const parsed = parseUsersFromHtml(html);
-    parsedUsers = parsed.users.map(u => ({
-      phone: String(u.phone || '').trim(),
-      name: String(u.name || '').trim(),
-      job: String(u.job || '').trim(),
-      expire: String(u.expire || '58').trim(),
-      isVIP: !!u.isVIP,
-      isAdmin: !!u.isAdmin
-    }));
+  if (!safeStorage.isPersistent) {
+    $('storageWarn').classList.remove('hidden');
+  }
 
-    // 如果当前登录管理员已在 index.html 里被取消管理员，立即退出后台
-    if (currentAdmin) {
-      const stillAdmin = parsedUsers.some(u => u.phone === currentAdmin.phone && u.isAdmin);
-      if (!stillAdmin) {
-        clearAdminSession();
-        currentAdmin = null;
-        $('adminView').classList.add('hidden');
-        $('loginView').classList.remove('hidden');
-        showMsg('loginMsg', '你的管理员身份已在 index.html 代码中被取消，请重新登录', 'err');
+  const cfg = getCfgSafe();
+  if (cfg) {
+    refreshList();
+  } else {
+    $('curBankVer').textContent = '--';
+    $('curUserCount').textContent = '--';
+    setGlobalStatus('⚠️ GitHub Token 尚未配置，请到「系统设置」中配置后刷新名单', 'warn');
+    switchTab('settings');
+  }
+}
+
+/* ================= 登录 ================= */
+async function checkAdminLogin() {
+  const phone = $('loginPhone').value.trim();
+  const pwd = $('loginPwd').value.trim();
+  hideMsg('loginMsg');
+
+  if (!/^1\d{10}$/.test(phone)) { showMsg('loginMsg', '请输入正确的11位手机号', 'err'); return; }
+  if (!pwd) { showMsg('loginMsg', '请输入密码', 'err'); return; }
+
+  const cfg = getCfgSafe();
+  let name = '管理员';
+
+  if (cfg) {
+    try {
+      await loadUsersFromRemote();
+      const records = parsedUsers.filter(u => u.phone === phone && u.isAdmin === true);
+      if (!records.length) {
+        showMsg('loginMsg', '该手机号不是管理员', 'err');
         return;
       }
+      name = records[0].name || '管理员';
+    } catch (e) {
+      showMsg('loginMsg', '无法验证管理员身份：' + e.message, 'err');
+      return;
+    }
+  } else {
+    showMsg('loginMsg', 'GitHub Token 尚未配置，登录后请到「系统设置」中配置', 'warn');
+  }
+
+  if (pwd !== phone.slice(-6)) {
+    showMsg('loginMsg', '密码错误（应为手机号后6位）', 'err');
+    return;
+  }
+
+  currentAdmin = { phone, name, job: '管理员', expire: '长期', isVIP: false, isAdmin: true };
+  saveAdminSession(currentAdmin);
+  showAdminView();
+}
+
+function adminLogout() {
+  showConfirm('确定退出登录吗？', () => {
+    clearAdminSession();
+    currentAdmin = null;
+    parsedUsers = [];
+    loadedHtml = '';
+    loadedSha = '';
+    loadedVersion = '';
+    settingsUnlocked = false;
+    $('adminView').classList.add('hidden');
+    $('loginView').classList.remove('hidden');
+    $('loginPhone').value = '';
+    $('loginPwd').value = '';
+    hideMsg('loginMsg');
+    clearGlobalStatus();
+    lockSettings();
+    exitEditMode();
+    switchTab('list');
+  });
+}
+
+/* ================= 名单展示 ================= */
+function renderUserList() {
+  const kw = ($('searchInput').value || '').trim().toLowerCase();
+  const grouped = groupUsers(parsedUsers);
+  const box = $('userListBox');
+
+  let vipCount = 0, adminCount = 0, longTermCount = 0;
+  parsedUsers.forEach(u => {
+    if (u.isVIP) vipCount++;
+    if (u.isAdmin) adminCount++;
+    if (u.expire === '长期') longTermCount++;
+  });
+
+  $('listSummary').textContent =
+    `共 ${grouped.size} 个手机号 / ${parsedUsers.length} 条记录 ｜ VIP ${vipCount} ｜ 管理员 ${adminCount} ｜ 长期 ${longTermCount} ｜ 版本：${loadedVersion || '--'}`;
+
+  $('curBankVer').textContent = loadedVersion || '--';
+  $('curUserCount').textContent = `${grouped.size} / ${parsedUsers.length}`;
+
+  const filtered = [];
+  grouped.forEach((records, phone) => {
+    const phoneStr = String(phone).toLowerCase();
+    const matchPhone = !kw || phoneStr.includes(kw);
+    const matched = records.filter(r => {
+      if (matchPhone) return true;
+      const nameMatch = String(r.name || '').toLowerCase().includes(kw);
+      const jobMatch = String(r.job || '').toLowerCase().includes(kw);
+      return nameMatch || jobMatch;
+    });
+    if (matched.length) filtered.push({ phone, records: matched });
+  });
+
+  if (!filtered.length) {
+    box.innerHTML = '<div class="empty">没有匹配的用户</div>';
+    return;
+  }
+
+  let html = '';
+  filtered.forEach(({ phone, records }) => {
+    const first = records[0];
+    const allJobs = grouped.get(phone) || records;
+    html += '<div class="user-item">';
+    html += '<div class="head">';
+    html += `<span class="phone">${escapeHtml(phone)}</span>`;
+    html += `<span>${escapeHtml(first.name || '')}</span>`;
+    if (allJobs.some(r => r.isAdmin)) html += '<span class="badge badge-admin">管理员</span>';
+    html += `<span style="margin-left:auto;font-size:12px;color:#888;">${allJobs.length} 个工种</span>`;
+    html += `<button class="btn-red btn-mini" type="button" data-del-phone="${escapeHtml(phone)}">删除全部</button>`;
+    html += '</div>';
+
+    allJobs.forEach(r => {
+      const isMatch = !kw || String(phone).toLowerCase().includes(kw) ||
+        String(r.name || '').toLowerCase().includes(kw) ||
+        String(r.job || '').toLowerCase().includes(kw);
+      if (!isMatch) return;
+      html += '<div class="job-row">';
+      html += `<span class="job-name">${escapeHtml(r.job)}</span>`;
+      if (r.isAdmin) {
+        html += '<span class="badge badge-admin">管理员</span>';
+      } else if (r.expire === '长期') {
+        html += '<span class="badge badge-long">长期</span>';
+      } else {
+        html += `<span class="badge badge-expire">${escapeHtml(String(r.expire || '58'))}天</span>`;
+      }
+      if (r.isVIP) html += '<span class="badge badge-vip">VIP</span>';
+      html += '<span class="job-actions">';
+      if (!r.isAdmin) {
+        html += `<button class="btn-blue btn-mini" type="button" data-edit-phone="${escapeHtml(phone)}" data-edit-job="${escapeHtml(r.job)}">修改</button>`;
+        html += `<button class="btn-red btn-mini" type="button" data-del-one-phone="${escapeHtml(phone)}" data-del-one-job="${escapeHtml(r.job)}">删此工种</button>`;
+      }
+      html += '</span>';
+      html += '</div>';
+    });
+    html += '</div>';
+  });
+
+  box.innerHTML = html;
+
+  box.querySelectorAll('[data-edit-phone]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      enterEditMode(btn.dataset.editPhone, btn.dataset.editJob);
+    });
+  });
+  box.querySelectorAll('[data-del-one-phone]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      deleteOneRecord(btn.dataset.delOnePhone, btn.dataset.delOneJob);
+    });
+  });
+  box.querySelectorAll('[data-del-phone]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      deleteAllByPhone(btn.dataset.delPhone);
+    });
+  });
+}
+
+async function refreshList() {
+  if (busy) return;
+  busy = true;
+  clearGlobalStatus();
+  setGlobalStatus('正在从 GitHub 读取名单...', 'info');
+  try {
+    await loadUsersFromRemote();
+
+    if (currentAdmin) {
+      const records = parsedUsers.filter(u => u.phone === currentAdmin.phone && u.isAdmin === true);
+      if (!records.length) {
+        setGlobalStatus('❌ 当前账号已不是管理员，请重新登录', 'err');
+        busy = false;
+        return;
+      }
+      currentAdmin.name = records[0].name || '管理员';
+      saveAdminSession(currentAdmin);
+      $('curAdminName').textContent = currentAdmin.name;
     }
 
-    renderList();
-    setGlobalStatus(`✅ 名单已加载：共 ${parsedUsers.length} 人，BANK_DATA_VERSION = ${loadedVersion}`, 'ok');
+    renderUserList();
+    setGlobalStatus(`✅ 已加载 ${parsedUsers.length} 条记录，BANK_DATA_VERSION：${loadedVersion || '--'}`, 'ok');
   } catch (e) {
-    setGlobalStatus('❌ ' + e.message, 'err');
+    setGlobalStatus('❌ 读取失败：' + e.message, 'err');
   } finally {
     busy = false;
   }
 }
 
-function renderList() {
-  const keyword = $('searchInput').value.trim().toLowerCase();
-  const list = parsedUsers.filter(u => {
-    if (!keyword) return true;
-    return (u.phone + ' ' + u.name + ' ' + u.job).toLowerCase().includes(keyword);
-  });
-
-  const vipCount = parsedUsers.filter(u => u.isVIP).length;
-  const adminCount = parsedUsers.filter(u => u.isAdmin).length;
-
-  $('curBankVer').textContent = loadedVersion || '--';
-  $('curUserCount').textContent = parsedUsers.length;
-
-  $('listSummary').textContent =
-    `共 ${parsedUsers.length} 人（VIP ${vipCount}，管理员 ${adminCount}） ｜ 当前版本 ${loadedVersion || '--'}` +
-    (keyword ? ` ｜ 搜索「${keyword}」匹配 ${list.length} 条` : '');
-
-  const box = $('userListBox');
-  if (!list.length) {
-    box.className = 'empty';
-    box.textContent = parsedUsers.length ? '没有匹配的记录' : '名单为空或尚未加载';
+/* ================= 新增/修改 ================= */
+function enterEditMode(phone, job) {
+  const allPhoneRecords = parsedUsers.filter(u => u.phone === phone);
+  if (allPhoneRecords.some(r => r.isAdmin)) {
+    setGlobalStatus('管理员账号不可在后台修改', 'err');
     return;
   }
 
-  box.className = '';
-  box.innerHTML = list.map((u) => {
-    const badges =
-      (u.isVIP ? '<span class="badge badge-vip">VIP</span>' : '') +
-      (u.isAdmin ? '<span class="badge badge-admin">管理员</span>' : '') +
-      `<span class="badge badge-expire">有效期:${escapeHtml(u.expire)}</span>`;
+  const records = allPhoneRecords.filter(u => u.job === job);
+  if (!records.length) { setGlobalStatus('未找到该记录', 'err'); return; }
+  const r = records[0];
 
-    const actions = u.isAdmin
-      ? `<span style="font-size:12px;color:#999;">🔒 管理员账号只能在 GitHub 的 index.html 代码中修改/取消</span>`
-      : `
-        <button class="btn-blue btn-mini" data-action="edit"
-                data-phone="${escapeHtml(u.phone)}"
-                data-job="${escapeHtml(u.job)}">✏️ 修改</button>
-        <button class="btn-red btn-mini" data-action="delete"
-                data-phone="${escapeHtml(u.phone)}"
-                data-job="${escapeHtml(u.job)}">🗑️ 删除</button>
-      `;
+  $('editOriginPhone').value = phone;
+  $('editOriginJob').value = job;
+  $('editPhone').value = phone;
+  $('editName').value = r.name || '';
 
-    return `
-      <div class="user-item">
-        <div class="head">
-          <span><span class="phone">${escapeHtml(u.phone)}</span> ｜ ${escapeHtml(u.name)} ${badges}</span>
-          <span style="font-size:12px;color:#666;">${escapeHtml(u.job)}</span>
-        </div>
-        <div class="actions">${actions}</div>
-      </div>
-    `;
-  }).join('');
+  // 自动勾选该手机号下已有的全部工种
+  setSelectedJobs(allPhoneRecords.map(x => x.job));
 
-  box.querySelectorAll('button[data-action]').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const action = btn.dataset.action;
-      const phone = btn.dataset.phone;
-      const job = btn.dataset.job;
+  $('editExpire').value = r.expire || '58';
+  $('editVip').checked = !!r.isVIP;
 
-      if (action === 'edit') {
-        const u = parsedUsers.find(x => x.phone === phone && x.job === job)
-               || parsedUsers.find(x => x.phone === phone);
-        if (u && u.isAdmin) {
-          setGlobalStatus('❌ 管理员账号只能在 GitHub 的 index.html 代码中修改或取消', 'err');
-          return;
-        }
-        if (u) fillEditForm(u);
-      } else if (action === 'delete') {
-        const target = parsedUsers.find(x => x.phone === phone && (!job || x.job === job));
-        if (target && target.isAdmin) {
-          setGlobalStatus('❌ 管理员账号只能在 GitHub 的 index.html 代码中修改或取消', 'err');
-          return;
-        }
-        const msg = job
-          ? `确定删除 ${phone}（${job}）这条记录吗？`
-          : `确定删除手机号 ${phone} 的全部记录吗？`;
-        if (confirm(msg)) {
-          doDeleteByPhone(phone, job);
-        }
-      }
-    });
-  });
-}
+  $('editPanelTitle').textContent = '✏️ 修改用户（可多选工种）';
+  $('editOriginHint').style.display = 'block';
+  $('editOriginHint').textContent =
+    `正在修改：${phone} / ${r.name}。已勾选该手机号现有 ${allPhoneRecords.length} 个工种，可增减勾选后保存。`;
 
-function escapeHtml(s) {
-  return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({
-    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
-  }[c]));
-}
-
-/* ================= 新增 / 修改 ================= */
-function fillEditForm(u) {
-  if (u.isAdmin) {
-    setGlobalStatus('❌ 管理员账号只能在 GitHub 的 index.html 代码中修改或取消', 'err');
-    return;
-  }
+  $('conflictModeWrap').style.display = 'none';
+  $('saveUserBtn').textContent = '🚀 提交修改并更新 GitHub（版本号 +1）';
 
   switchTab('edit');
-  editingOriginal = { phone: u.phone, job: u.job };
-  $('editOriginPhone').value = u.phone;
-  $('editOriginJob').value = u.job;
-
-  const hint = $('editOriginHint');
-  hint.style.display = 'block';
-  hint.textContent = `✏️ 正在修改原记录：${u.phone} ｜ ${u.job}\n提交时会先删除这条原记录；即使改了手机号/姓名/工种，也不会残留旧记录。`;
-
-  $('editPanelTitle').textContent = '✏️ 修改用户：' + u.phone + ' ｜ ' + u.job;
-  $('editPhone').value = u.phone;
-  $('editName').value = u.name;
-
-  const sel = $('editJob');
-  if (!Array.from(sel.options).some(o => o.value === u.job)) {
-    const opt = document.createElement('option');
-    opt.value = u.job;
-    opt.textContent = u.job;
-    sel.appendChild(opt);
-  }
-  sel.value = u.job;
-
-  $('editExpire').value = u.expire || '58';
-  $('editVip').checked = !!u.isVIP;
-
-  $('editConflictMode').value = 'replace';
-  $('editConflictMode').disabled = true;
 }
 
-function resetEditForm() {
-  editingOriginal = null;
+function exitEditMode() {
   $('editOriginPhone').value = '';
   $('editOriginJob').value = '';
-  $('editOriginHint').style.display = 'none';
-
-  $('editPanelTitle').textContent = '➕ 新增 / 修改用户';
   $('editPhone').value = '';
   $('editName').value = '';
-
-  const sel = $('editJob');
-  Array.from(sel.options).forEach(opt => {
-    if (opt.value === '管理员') opt.remove();
-  });
-  sel.value = sel.options[0].value;
-
+  setSelectedJobs([]);
   $('editExpire').value = '58';
   $('editVip').checked = false;
-  $('editConflictMode').disabled = false;
-  $('editConflictMode').value = 'replace';
+
+  $('editPanelTitle').textContent = '➕ 新增 / 修改用户';
+  $('editOriginHint').style.display = 'none';
+  $('conflictModeWrap').style.display = '';
+  $('saveUserBtn').textContent = '🚀 提交并自动更新 GitHub（版本号 +1）';
 }
 
-async function submitSingleUser() {
+async function saveUser() {
   if (busy) return;
+
+  const phone = $('editPhone').value.trim();
+  const name = $('editName').value.trim();
+  const selectedJobs = getSelectedJobs();
+  const expire = $('editExpire').value.trim() || '58';
+  const isVIP = $('editVip').checked;
+
+  if (!/^1\d{10}$/.test(phone)) { setGlobalStatus('手机号必须为 11 位数字', 'err'); return; }
+  if (!name) { setGlobalStatus('姓名不能为空', 'err'); return; }
+  if (!selectedJobs.length) { setGlobalStatus('请至少勾选一个工种', 'err'); return; }
+  if (!/^(\d+|长期)$/.test(expire)) { setGlobalStatus('有效期只能填数字或「长期」', 'err'); return; }
+
+  const originPhone = $('editOriginPhone').value.trim();
+  const isEdit = !!originPhone;
+  const conflictMode = $('editConflictMode').value;
+
+  busy = true;
   try {
-    busy = true;
-
-    const u = normalizeUser({
-      phone: $('editPhone').value,
-      name: $('editName').value,
-      job: $('editJob').value,
-      expire: $('editExpire').value,
-      isVIP: $('editVip').checked
-    });
-
-    const isEdit = !!editingOriginal;
-
-    const cfg = getCfg(true);
-    setGlobalStatus('⏳ 正在读取最新 GitHub 文件...', 'info');
-    const { html, sha } = await ghFetchFile(cfg);
-    const parsed = parseUsersFromHtml(html);
-
-    let users = parsed.users.map(x => ({
-      phone: String(x.phone || '').trim(),
-      name: String(x.name || '').trim(),
-      job: String(x.job || '').trim(),
-      expire: String(x.expire || '58').trim(),
-      isVIP: !!x.isVIP,
-      isAdmin: !!x.isAdmin
-    }));
-
-    let actionText = '';
+    let newUsers = parsedUsers.slice();
 
     if (isEdit) {
-      const origPhone = editingOriginal.phone || $('editOriginPhone').value.trim();
-      const origJob   = editingOriginal.job   || $('editOriginJob').value.trim();
+      const originAdmin = newUsers.some(u => u.phone === originPhone && u.isAdmin);
+      if (originAdmin) throw new Error('管理员账号不可修改');
 
-      const origIdx = users.findIndex(x => x.phone === origPhone && x.job === origJob);
-      if (origIdx < 0) {
-        throw new Error(`原记录（${origPhone} ｜ ${origJob}）已不存在，可能已被其他管理员修改或删除，请刷新名单后重试`);
-      }
-      if (users[origIdx].isAdmin) {
-        throw new Error('管理员账号只能在 GitHub 仓库的 index.html 代码中修改或取消，后台不可操作');
-      }
+      // 移除原手机号的所有非管理员记录
+      newUsers = newUsers.filter(u => !(u.phone === originPhone && !u.isAdmin));
 
-      users.splice(origIdx, 1);
-
-      // 目标手机号若是管理员，也禁止修改撞号
-      if (users.some(x => x.phone === u.phone && x.isAdmin)) {
-        throw new Error('目标手机号为管理员账号，管理员只能在 GitHub 仓库的 index.html 代码中修改或取消');
-      }
-
-      const targetIdx = users.findIndex(x => x.phone === u.phone && x.job === u.job);
-      if (targetIdx >= 0) {
-        users[targetIdx] = u;
-        actionText = '修改（合并到已有同手机号同工种记录）';
-      } else {
-        users.push(u);
-        actionText = '修改';
-      }
-    } else {
-      const mode = $('editConflictMode').value;
-      const existingSamePhone = users.filter(x => x.phone === u.phone);
-
-      if (existingSamePhone.some(x => x.isAdmin)) {
-        throw new Error('该手机号为管理员账号，管理员只能在 GitHub 仓库的 index.html 代码中修改或取消');
-      }
-
-      if (existingSamePhone.length > 0) {
-        if (mode === 'replace') {
-          users = users.filter(x => x.phone !== u.phone);
-          users.push(u);
-          actionText = '覆盖更新';
+      // 按勾选的工种重新写入
+      selectedJobs.forEach(j => {
+        const idx = newUsers.findIndex(u => u.phone === phone && u.job === j);
+        if (idx !== -1) {
+          newUsers[idx] = { ...newUsers[idx], name, expire, isVIP };
         } else {
-          const idx = users.findIndex(x => x.phone === u.phone && x.job === u.job);
-          if (idx >= 0) { users[idx] = u; actionText = '更新同工种'; }
-          else { users.push(u); actionText = '追加多工种'; }
+          newUsers.push({ phone, name, job: j, expire, isVIP, isAdmin: false });
         }
+      });
+    } else {
+      if (conflictMode === 'replace') {
+        const hasAdmin = newUsers.some(u => u.phone === phone && u.isAdmin);
+        if (hasAdmin) throw new Error('该手机号是管理员账号，不可覆盖');
+
+        newUsers = newUsers.filter(u => u.phone !== phone);
+        selectedJobs.forEach(j => {
+          newUsers.push({ phone, name, job: j, expire, isVIP, isAdmin: false });
+        });
       } else {
-        users.push(u);
-        actionText = '新增';
+        // append：仅更新勾选的同工种，或追加；不影响该手机号未勾选的其他工种
+        selectedJobs.forEach(j => {
+          const idx = newUsers.findIndex(u => u.phone === phone && u.job === j);
+          if (idx !== -1) {
+            newUsers[idx] = { ...newUsers[idx], name, expire, isVIP };
+          } else {
+            newUsers.push({ phone, name, job: j, expire, isVIP, isAdmin: false });
+          }
+        });
       }
     }
 
-    let newHtml = rebuildHtml(html, parsed, users);
-    const ver = bumpBankVersion(newHtml);
-    newHtml = ver.html;
-
-    setGlobalStatus(
-      `⏳ 正在提交到 GitHub...\n操作：${actionText} ${u.phone}（${u.name}）\n版本号：${ver.oldVer || '?'} → ${ver.newVer || '?'}`,
-      'info'
-    );
-    await ghUpdateFile(cfg, newHtml, sha, `chore: admin ${actionText} ${u.phone} (${u.name}) and bump ${ver.oldVer} -> ${ver.newVer}`);
-
-    setGlobalStatus(
-      `✅ 已同步到 GitHub！\n操作：${actionText} ${u.phone}（${u.name}）\n人数：${users.length}\nBANK_DATA_VERSION：${ver.oldVer || '?'} → ${ver.newVer || '?'}`,
-      'ok'
-    );
-
-    resetEditForm();
-    await loadRemoteList();
-    switchTab('list');
+    setGlobalStatus('正在提交到 GitHub...', 'info');
+    await saveUsersToRemote(newUsers, isEdit ? '修改用户' : '新增用户');
+    exitEditMode();
+    renderUserList();
+    setGlobalStatus(`✅ 已提交到 GitHub，BANK_DATA_VERSION：${loadedVersion}`, 'ok');
   } catch (e) {
-    setGlobalStatus('❌ ' + e.message, 'err');
+    setGlobalStatus('❌ 提交失败：' + e.message, 'err');
   } finally {
     busy = false;
   }
 }
 
 /* ================= 删除 ================= */
-async function doDeleteByPhone(phone, job = null) {
-  if (busy) return;
-  try {
+async function deleteAllByPhone(phone) {
+  const records = parsedUsers.filter(u => u.phone === phone);
+  if (!records.length) { setGlobalStatus('未找到该手机号', 'err'); return; }
+  if (records.some(r => r.isAdmin)) { setGlobalStatus('管理员账号不可删除', 'err'); return; }
+
+  showConfirm(`确定删除手机号 ${phone} 的全部 ${records.length} 条工种记录吗？`, async () => {
+    if (busy) return;
     busy = true;
-    phone = String(phone || '').trim();
-    job = job ? String(job).trim() : null;
-    if (!/^1\d{10}$/.test(phone)) throw new Error('请输入正确的 11 位手机号');
-
-    const cfg = getCfg(true);
-    setGlobalStatus('⏳ 正在读取最新 GitHub 文件...', 'info');
-    const { html, sha } = await ghFetchFile(cfg);
-    const parsed = parseUsersFromHtml(html);
-    const before = parsed.users.length;
-
-    const isAdminTarget = parsed.users.some(x => {
-      const samePhone = String(x.phone || '').trim() === phone;
-      const sameJob = !job || String(x.job || '').trim() === job;
-      return samePhone && sameJob && (x.isAdmin === true || x.isAdmin === 'true');
-    });
-    if (isAdminTarget) {
-      throw new Error('管理员账号只能在 GitHub 仓库的 index.html 代码中删除或取消，后台不可删除');
+    try {
+      const newUsers = parsedUsers.filter(u => u.phone !== phone);
+      setGlobalStatus('正在提交到 GitHub...', 'info');
+      await saveUsersToRemote(newUsers, `删除手机号 ${phone}`);
+      renderUserList();
+      setGlobalStatus(`✅ 已删除，BANK_DATA_VERSION：${loadedVersion}`, 'ok');
+    } catch (e) {
+      setGlobalStatus('❌ 提交失败：' + e.message, 'err');
+    } finally {
+      busy = false;
     }
-
-    let users;
-    if (job) {
-      users = parsed.users.filter(x => !(String(x.phone || '').trim() === phone && String(x.job || '').trim() === job));
-    } else {
-      users = parsed.users.filter(x => String(x.phone || '').trim() !== phone);
-    }
-
-    if (users.length === before) throw new Error('名单中未找到对应记录');
-
-    let newHtml = rebuildHtml(html, parsed, users);
-    const ver = bumpBankVersion(newHtml);
-    newHtml = ver.html;
-
-    setGlobalStatus(
-      `⏳ 正在提交删除...\n手机号：${phone}${job ? '（' + job + '）' : ''}\n版本号：${ver.oldVer || '?'} → ${ver.newVer || '?'}`,
-      'info'
-    );
-    await ghUpdateFile(cfg, newHtml, sha, `chore: admin delete ${phone}${job ? ' ' + job : ''} and bump ${ver.oldVer} -> ${ver.newVer}`);
-
-    setGlobalStatus(
-      `✅ 删除成功并已同步 GitHub！\n手机号：${phone}${job ? '（' + job + '）' : ''}\n人数：${before} → ${users.length}\nBANK_DATA_VERSION：${ver.oldVer || '?'} → ${ver.newVer || '?'}`,
-      'ok'
-    );
-
-    await loadRemoteList();
-    switchTab('list');
-  } catch (e) {
-    setGlobalStatus('❌ ' + e.message, 'err');
-  } finally {
-    busy = false;
-  }
-}
-
-/* ================= 批量 ================= */
-function parseBatchText(text) {
-  const t = text.trim();
-  if (!t) throw new Error('批量内容不能为空');
-  if (t.startsWith('[')) {
-    const arr = JSON.parse(t);
-    if (!Array.isArray(arr)) throw new Error('JSON 必须是数组');
-    return arr.map(item => normalizeUser({ ...item, isAdmin: false }));
-  }
-  const lines = t.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
-  return lines.map(line => {
-    const p = line.split(',').map(s => s.trim());
-    if (p.length < 3) throw new Error('行格式至少：手机号,姓名,工种');
-    return normalizeUser({
-      phone: p[0],
-      name: p[1],
-      job: p[2],
-      expire: p[3] || '58',
-      isVIP: p[4],
-      isAdmin: false
-    });
   });
 }
 
-async function submitBatch() {
-  if (busy) return;
-  try {
+async function deleteOneRecord(phone, job) {
+  const records = parsedUsers.filter(u => u.phone === phone && u.job === job);
+  if (!records.length) { setGlobalStatus('未找到该记录', 'err'); return; }
+  if (records.some(r => r.isAdmin)) { setGlobalStatus('管理员账号不可删除', 'err'); return; }
+
+  showConfirm(`确定删除 ${phone} 的【${job}】记录吗？`, async () => {
+    if (busy) return;
     busy = true;
-    const incoming = parseBatchText($('batchInput').value);
-    if (!incoming.length) throw new Error('没有可导入的数据');
-
-    const cfg = getCfg(true);
-    setGlobalStatus('⏳ 正在读取最新 GitHub 文件...', 'info');
-    const { html, sha } = await ghFetchFile(cfg);
-    const parsed = parseUsersFromHtml(html);
-    const users = parsed.users.map(x => ({
-      phone: String(x.phone || '').trim(),
-      name: String(x.name || '').trim(),
-      job: String(x.job || '').trim(),
-      expire: String(x.expire || '58').trim(),
-      isVIP: !!x.isVIP,
-      isAdmin: !!x.isAdmin
-    }));
-
-    const adminPhones = new Set(users.filter(x => x.isAdmin).map(x => x.phone));
-    for (const u of incoming) {
-      if (adminPhones.has(u.phone)) {
-        throw new Error(`批量中包含管理员手机号 ${u.phone}，管理员只能在 GitHub 仓库的 index.html 代码中修改或取消`);
-      }
+    try {
+      const newUsers = parsedUsers.filter(u => !(u.phone === phone && u.job === job));
+      setGlobalStatus('正在提交到 GitHub...', 'info');
+      await saveUsersToRemote(newUsers, `删除 ${phone} 的 ${job}`);
+      renderUserList();
+      setGlobalStatus(`✅ 已删除，BANK_DATA_VERSION：${loadedVersion}`, 'ok');
+    } catch (e) {
+      setGlobalStatus('❌ 提交失败：' + e.message, 'err');
+    } finally {
+      busy = false;
     }
+  });
+}
 
-    let added = 0, updated = 0;
-    incoming.forEach(u => {
-      const idx = users.findIndex(x => x.phone === u.phone && x.job === u.job);
-      if (idx >= 0) { users[idx] = u; updated++; }
-      else { users.push(u); added++; }
-    });
+function deleteByInput() {
+  const phone = $('delPhoneInput').value.trim();
+  if (!/^1\d{10}$/.test(phone)) { setGlobalStatus('请输入正确的11位手机号', 'err'); return; }
+  deleteAllByPhone(phone);
+}
 
-    let newHtml = rebuildHtml(html, parsed, users);
-    const ver = bumpBankVersion(newHtml);
-    newHtml = ver.html;
-
-    setGlobalStatus(
-      `⏳ 正在提交批量更新...\n新增：${added}，更新：${updated}\n版本号：${ver.oldVer || '?'} → ${ver.newVer || '?'}`,
-      'info'
-    );
-    await ghUpdateFile(cfg, newHtml, sha, `chore: admin batch upsert ${incoming.length} users and bump ${ver.oldVer} -> ${ver.newVer}`);
-
-    setGlobalStatus(
-      `✅ 批量同步成功！\n新增：${added} ｜ 更新：${updated}\n总人数：${users.length}\nBANK_DATA_VERSION：${ver.oldVer || '?'} → ${ver.newVer || '?'}`,
-      'ok'
-    );
-
-    $('batchInput').value = '';
-    await loadRemoteList();
-    switchTab('list');
+/* ================= 批量导入 ================= */
+async function batchSubmit() {
+  if (busy) return;
+  let list;
+  try {
+    list = parseBatchInput($('batchInput').value);
   } catch (e) {
-    setGlobalStatus('❌ ' + e.message, 'err');
+    setGlobalStatus('❌ 解析失败：' + e.message, 'err');
+    return;
+  }
+  if (!list.length) { setGlobalStatus('没有有效记录', 'err'); return; }
+
+  busy = true;
+  try {
+    const newUsers = parsedUsers.slice();
+    let added = 0, updated = 0;
+    list.forEach(rec => {
+      const idx = newUsers.findIndex(u => u.phone === rec.phone && u.job === rec.job);
+      if (idx !== -1) {
+        newUsers[idx] = rec;
+        updated++;
+      } else {
+        newUsers.push(rec);
+        added++;
+      }
+    });
+    setGlobalStatus(`正在提交（新增 ${added}，更新 ${updated}）...`, 'info');
+    await saveUsersToRemote(newUsers, `批量导入 新增${added} 更新${updated}`);
+    renderUserList();
+    $('batchInput').value = '';
+    setGlobalStatus(`✅ 批量提交成功：新增 ${added}，更新 ${updated}，BANK_DATA_VERSION：${loadedVersion}`, 'ok');
+  } catch (e) {
+    setGlobalStatus('❌ 批量提交失败：' + e.message, 'err');
   } finally {
     busy = false;
   }
 }
 
-/* ================= 系统设置解锁 ================= */
+/* ================= 设置解锁 ================= */
 function unlockSettings() {
-  hideMsg('secondPwdMsg');
   const pwd = $('secondPwdInput').value.trim();
   if (pwd !== SECOND_PASSWORD) {
-    return showMsg('secondPwdMsg', '二次密码错误', 'err');
+    showMsg('secondPwdMsg', '二次密码错误', 'err');
+    return;
   }
   settingsUnlocked = true;
-  $('secondPwdInput').value = '';
   $('settingsLocked').classList.add('hidden');
   $('settingsUnlocked').classList.remove('hidden');
-  setGlobalStatus('🔓 系统设置已解锁', 'ok');
+  hideMsg('secondPwdMsg');
+  $('secondPwdInput').value = '';
 }
 
 function lockSettings() {
   settingsUnlocked = false;
-  $('settingsUnlocked').classList.add('hidden');
   $('settingsLocked').classList.remove('hidden');
-  setGlobalStatus('🔒 系统设置已重新锁定', 'info');
-}
-
-/* ================= Tab 切换 ================= */
-function switchTab(name) {
-  document.querySelectorAll('.tab').forEach(t => {
-    t.classList.toggle('active', t.dataset.tab === name);
-  });
-  $('panelList').classList.toggle('hidden', name !== 'list');
-  $('panelEdit').classList.toggle('hidden', name !== 'edit');
-  $('panelDelete').classList.toggle('hidden', name !== 'delete');
-  $('panelBatch').classList.toggle('hidden', name !== 'batch');
-  $('panelSettings').classList.toggle('hidden', name !== 'settings');
-
-  if (name === 'settings' && !settingsUnlocked) {
-    $('settingsLocked').classList.remove('hidden');
-    $('settingsUnlocked').classList.add('hidden');
-  }
+  $('settingsUnlocked').classList.add('hidden');
+  $('secondPwdInput').value = '';
 }
 
 /* ================= 事件绑定 ================= */
 function bindEvents() {
-  $('loginBtn').addEventListener('click', tryLogin);
-  $('loginPwd').addEventListener('keydown', e => { if (e.key === 'Enter') tryLogin(); });
-  $('logoutBtn').addEventListener('click', logout);
+  $('loginBtn').addEventListener('click', checkAdminLogin);
+  $('loginPhone').addEventListener('keydown', e => { if (e.key === 'Enter') $('loginPwd').focus(); });
+  $('loginPwd').addEventListener('keydown', e => { if (e.key === 'Enter') checkAdminLogin(); });
 
-  document.querySelectorAll('.tab').forEach(tab => {
-    tab.addEventListener('click', () => switchTab(tab.dataset.tab));
+  $('logoutBtn').addEventListener('click', adminLogout);
+
+  document.querySelectorAll('.tab').forEach(el => {
+    el.addEventListener('click', () => switchTab(el.dataset.tab));
   });
 
-  $('refreshListBtn').addEventListener('click', loadRemoteList);
-  $('searchInput').addEventListener('input', renderList);
+  $('refreshListBtn').addEventListener('click', refreshList);
+  $('searchInput').addEventListener('input', renderUserList);
 
-  $('saveUserBtn').addEventListener('click', submitSingleUser);
-  $('resetEditBtn').addEventListener('click', resetEditForm);
-
-  $('deleteUserBtn').addEventListener('click', () => {
-    const phone = $('delPhoneInput').value.trim();
-    if (confirm(`确定删除手机号 ${phone} 的全部记录吗？`)) {
-      doDeleteByPhone(phone, null);
-    }
+  $('selectAllJobsBtn').addEventListener('click', () => {
+    document.querySelectorAll('#editJobChecks input[type="checkbox"]').forEach(b => { b.checked = true; });
+  });
+  $('clearAllJobsBtn').addEventListener('click', () => {
+    document.querySelectorAll('#editJobChecks input[type="checkbox"]').forEach(b => { b.checked = false; });
   });
 
-  $('batchSubmitBtn').addEventListener('click', submitBatch);
+  $('saveUserBtn').addEventListener('click', saveUser);
+  $('resetEditBtn').addEventListener('click', exitEditMode);
+
+  $('deleteUserBtn').addEventListener('click', deleteByInput);
+
+  $('batchSubmitBtn').addEventListener('click', batchSubmit);
 
   $('unlockSettingsBtn').addEventListener('click', unlockSettings);
   $('secondPwdInput').addEventListener('keydown', e => { if (e.key === 'Enter') unlockSettings(); });
   $('lockSettingsBtn').addEventListener('click', lockSettings);
-  $('saveCfgBtn').addEventListener('click', () => { if (saveCfg()) loadRemoteList(); });
-  $('testCfgBtn').addEventListener('click', async () => {
-    try {
-      const cfg = getCfg(true);
-      setGlobalStatus('⏳ 正在测试连接...', 'info');
-      const { html } = await ghFetchFile(cfg);
-      const parsed = parseUsersFromHtml(html);
-      setGlobalStatus(`✅ 连接成功！读取到 ${parsed.users.length} 条名单，版本 ${extractVersion(html)}`, 'ok');
-    } catch (e) {
-      setGlobalStatus('❌ 连接失败：' + e.message, 'err');
-    }
-  });
+  $('saveCfgBtn').addEventListener('click', saveCfg);
+  $('testCfgBtn').addEventListener('click', testCfg);
 }
 
-/* ================= 初始化：58天内自动免登录 ================= */
-function bootAdmin() {
+/* ================= 启动 ================= */
+function boot() {
   loadAdminCfg();
   bindEvents();
 
-  const params = new URLSearchParams(location.search);
-  if (params.get('relogin') === '1' || params.get('logout') === '1') {
-    clearAdminSession();
-  }
-
-  const saved = getSavedAdminSession();
-  if (saved) {
-    enterAdminView(saved.admin, saved.expireAt, true);
+  const sess = getSavedAdminSession();
+  if (sess) {
+    currentAdmin = sess.admin;
+    showAdminView();
     return;
   }
-
-  $('loginView').classList.remove('hidden');
-  $('adminView').classList.add('hidden');
+  $('loginPhone').focus();
 }
 
-bootAdmin();
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', boot);
+} else {
+  boot();
+}
 </script>
 </body>
 </html>
