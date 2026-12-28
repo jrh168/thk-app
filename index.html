@@ -261,7 +261,7 @@ h3 { font-size: 16px; margin-bottom: 10px; }
     </div>
 </div>
 
-<div class="version-info">v10.2.1 (逻辑修正版)</div>
+<div class="version-info">v10.3.0 (多工种隔离版)</div>
 
 <script>
 'use strict';
@@ -273,8 +273,7 @@ const LOGO_URL = 'https://i.postimg.cc/mkzHkLNd/THKlogo-3340-1-removebg-preview.
 const BUILD_TIME = new Date('2026-10-26T00:00:00').getTime();
 
 // ★★★ 题库缓存版本号：只要你在 GitHub 上更新了题库 JSON 文件，务必把这里改成不同的数字！★★★
-// 本次已强制更新为 v20261105_2，用于拉取修正后的 JSON
-const BANK_DATA_VERSION = "v20261105_8"; 
+const BANK_DATA_VERSION = "v20261105_8";
 
 const CDN_BASE = 'https://cdn.jsdelivr.net/gh/jrh168/thk-data@main/banks/';
 const SESSION_DAYS  = 28;
@@ -387,7 +386,7 @@ const EMBEDDED_USERS = [
   { "phone": "15023198940", "name": "李鹏飞", "job": "场（厂）内专用车", "expire": "58", "isVIP": true, "isAdmin": false },
   { "phone": "13996419569", "name": "资明川", "job": "流动式起重机", "expire": "58", "isVIP": true, "isAdmin": false }
 ];
- 
+
 /* ============================================================
    Storage 存储与兜底逻辑
    ============================================================ */
@@ -443,19 +442,44 @@ function normalizeUsers(list) {
         .filter(u => /^1\d{10}$/.test(u.phone));
 }
 
+/* 取某个手机号下指定工种的记录 */
+function getJobRecord(user, job) {
+    if (!user || !Array.isArray(user.records)) return null;
+    return user.records.find(r => String(r.job) === String(job)) || null;
+}
+
+/* 把用户对象切换到某个工种，同时刷新 isVIP / expire */
+function applyUserJob(user, job) {
+    if (!user) return false;
+    if (user.isAdmin) {
+        user.job = job;
+        return true;
+    }
+    const rec = getJobRecord(user, job);
+    if (!rec) return false;
+    user.job = rec.job;
+    user.isVIP = rec.isVIP === true;
+    user.expire = rec.expire || '58';
+    return true;
+}
+
+/* 返回同一手机号聚合后的用户对象 */
 function findUser(phone) {
     const p = String(phone || '').trim();
     if (!p) return undefined;
     const records = WHITELIST.filter(u => String(u.phone).trim() === p);
     if (!records.length) return undefined;
     const first = records[0];
+    const jobs = [...new Set(records.map(r => r.job).filter(Boolean))];
     return {
-        ...first,
-        job: first.job,
-        jobs: [...new Set(records.map(r => r.job).filter(Boolean))],
-        isVIP: records.some(r => r.isVIP === true),
+        phone: p,
+        name: first.name,
+        jobs,
+        records,
         isAdmin: records.some(r => r.isAdmin === true),
-        expire: records.some(r => r.expire === '长期') ? '长期' : first.expire
+        job: first.job,
+        isVIP: first.isVIP === true,
+        expire: first.expire
     };
 }
 
@@ -477,16 +501,53 @@ function calculateUserExpire(user) {
     return { isLongTerm: false, expireDate: expireDate, expireStr: `${y}-${m}-${d}` };
 }
 
+/* 同一手机号下只要有一个工种有效就允许登录，并默认选中第一个有效工种 */
 function validateUser(user) {
     if (!user) return { ok: false, msg: '账户不存在，请联系管理员' };
     const now = new Date();
     if (now.getFullYear() < 2024 || now.getTime() < BUILD_TIME - 30 * 86400000) {
         return { ok: false, msg: '系统时间异常，请校准您的设备时间后再试' };
     }
-    const expInfo = calculateUserExpire(user);
-    if (expInfo.isLongTerm) return { ok: true };
-    if (now > expInfo.expireDate) return { ok: false, msg: `账户已到期（${expInfo.expireStr}），请联系管理员续期` };
+    if (user.isAdmin) return { ok: true };
+
+    const records = Array.isArray(user.records) ? user.records : [];
+    if (!records.length) return { ok: false, msg: '账户不存在，请联系管理员' };
+
+    let firstValid = null;
+    let lastExpired = null;
+
+    for (const rec of records) {
+        const tmp = { ...user, job: rec.job, expire: rec.expire, isVIP: rec.isVIP === true };
+        const expInfo = calculateUserExpire(tmp);
+        if (expInfo.isLongTerm || now <= expInfo.expireDate) {
+            firstValid = rec;
+            break;
+        }
+        lastExpired = expInfo;
+    }
+
+    if (!firstValid) {
+        return { ok: false, msg: `账户已到期（${lastExpired ? lastExpired.expireStr : '未知'}），请联系管理员续期` };
+    }
+
+    user.job = firstValid.job;
+    user.isVIP = firstValid.isVIP === true;
+    user.expire = firstValid.expire;
     return { ok: true };
+}
+
+/* 刷新有效期显示 */
+function updateValidityDisplay() {
+    if (!currentUser) return;
+    const expInfo = calculateUserExpire(currentUser);
+    $('validityInfo').style.display = 'inline-block';
+    if (expInfo.isLongTerm) {
+        $('validityDate').textContent = '长期有效';
+        $('remainingDays').textContent = '长期';
+    } else {
+        $('validityDate').textContent = expInfo.expireStr;
+        $('remainingDays').textContent = Math.max(0, daysBetween(new Date(), expInfo.expireDate));
+    }
 }
 
 /* ============================================================
@@ -532,17 +593,15 @@ function normalizeOptions(src) {
     return out.map(stripLetterPrefix).map(s => s.trim()).filter(s => s !== '');
 }
 
-/* ★★★ 修复：兼容各种奇葩顺序的判断题 ★★★ */
 function toLetters(raw, options) {
     const s = String(raw == null ? '' : raw).trim();
     if (!s) return '';
-    
-    // 如果是两选项的判断题（如A对B错，或A错B对），动态匹配
+
     if (options && options.length === 2) {
         const a = options[0].trim(), b = options[1].trim();
         const isA_True = /^(正确|对|是|√|T|True)$/i.test(a) && /^(错误|错|否|×|F|False)$/i.test(b);
         const isB_True = /^(错误|错|否|×|F|False)$/i.test(a) && /^(正确|对|是|√|T|True)$/i.test(b);
-        
+
         if (isA_True || isB_True) {
             const trueLetter = isA_True ? 'A' : 'B';
             const falseLetter = isA_True ? 'B' : 'A';
@@ -551,13 +610,11 @@ function toLetters(raw, options) {
         }
     }
 
-    // 普通字母或数字匹配
     const upper = s.toUpperCase();
     const letters = upper.match(/[A-Z]/g);
     if (letters && letters.length > 0) return letters.sort().join('');
     if (/^\d+$/.test(s)) return String.fromCharCode(65 + parseInt(s, 10) - 1);
-    
-    // 文本完全匹配兜底
+
     const norm = t => String(t).replace(/[\s。．.、,，;；:：]/g, '').toUpperCase();
     const target = norm(s);
     const matched = [];
@@ -639,9 +696,14 @@ function showToast(msg) {
 }
 
 /* ============================================================
-   错题本逻辑
+   错题本逻辑（按 手机号 + 当前工种 隔离）
    ============================================================ */
-function wrongKey() { return 'thk_wrong_' + (currentUser ? currentUser.phone : 'default'); }
+function currentJobKey() {
+    return currentUser && currentUser.job ? currentUser.job : 'default';
+}
+function wrongKey() {
+    return 'thk_wrong_' + (currentUser ? currentUser.phone : 'default') + '_' + currentJobKey();
+}
 function getWrongStore() {
     try { const raw = storageGet(wrongKey()); if (!raw) return []; const arr = JSON.parse(raw); return Array.isArray(arr) ? arr : []; } catch (e) { return []; }
 }
@@ -672,9 +734,9 @@ function refreshWrongBadge() {
 function updateWrongHint() {
     const total = getWrongStore().length;
     const hint = $('wrongHint');
-    if (hint) hint.textContent = `📌 错题本共 ${total} 题，答题正确将自动从错题本移除`;
+    if (hint) hint.textContent = `📌 当前工种【${currentJobKey()}】错题本共 ${total} 题，答题正确将自动从错题本移除`;
 }
-function clearWrongBook() { showConfirm('确定清空错题本吗？此操作不可恢复。', doClearWrongBook); }
+function clearWrongBook() { showConfirm('确定清空当前工种的错题本吗？此操作不可恢复。', doClearWrongBook); }
 function doClearWrongBook() {
     setWrongStore([]); refreshWrongBadge();
     quiz.wrong.list = []; $('wrongInfo').classList.add('hidden'); $('wrongEmpty').style.display = 'block';
@@ -743,7 +805,7 @@ async function loadBanksForJob(job) {
             vipCount = banks.vip.length;
         } else banks.vip = [];
     } catch (e) { banks.vip = []; }
-    
+
     if (practiceCount === 0 && featuredCount === 0 && vipCount === 0) {
         $('bankInfo').innerHTML = '❌ 题库加载失败或内容为空，请检查网络或联系管理员';
         return;
@@ -895,7 +957,7 @@ function switchPanel(type) {
             exam.index = 0; exam.ans = {}; exam.rev = {};
             exam.timeLeft = EXAM_MINUTES * 60; exam.active = true;
             examEndTime = Date.now() + exam.timeLeft * 1000;
-            
+
             if (exam.timer) clearInterval(exam.timer);
             exam.timer = setInterval(() => {
                 exam.timeLeft = Math.max(0, Math.round((examEndTime - Date.now()) / 1000));
@@ -965,7 +1027,7 @@ function submitQuizAnswer(mode, silent = false) {
     const correct = toLetters(q.correctAnswer, q.options);
     const mine = toLetters(userAns, q.options);
     const isRight = correct && mine && correct === mine;
-    
+
     if (mode === 'wrong') {
         if (isRight) { removeWrongQuestion(q.question); refreshWrongBadge(); updateWrongHint(); }
     } else {
@@ -1063,7 +1125,10 @@ function resetExam() {
     updateBtnActive(null);
 }
 
-function scoreHistoryKey() { return 'thk_scores_' + (currentUser ? currentUser.phone : 'default'); }
+/* 成绩按 手机号 + 当前工种 隔离 */
+function scoreHistoryKey() {
+    return 'thk_scores_' + (currentUser ? currentUser.phone : 'default') + '_' + currentJobKey();
+}
 function getScoreHistory() {
     try { const raw = storageGet(scoreHistoryKey()); if (!raw) return []; const arr = JSON.parse(raw); return Array.isArray(arr) ? arr : []; } catch (e) { return []; }
 }
@@ -1081,15 +1146,15 @@ function renderScoreHistory() {
     const passCount = history.filter(h => h.score >= PASS_SCORE).length;
     const maxScore = Math.max(...history.map(h => h.score)), minScore = Math.min(...history.map(h => h.score));
     const maxVal = Math.max(...history.map(h => h.score), 100);
-    
+
     let trend = '<div class="score-trend">';
-    history.forEach(h => { 
-        const height = Math.max((h.score / maxVal) * 100, 5); 
-        const cls = h.score >= PASS_SCORE ? 'pass-bar' : 'fail-bar'; 
-        trend += `<div class="bar ${cls}" style="height:${height}%"><span>${h.score}</span></div>`; 
+    history.forEach(h => {
+        const height = Math.max((h.score / maxVal) * 100, 5);
+        const cls = h.score >= PASS_SCORE ? 'pass-bar' : 'fail-bar';
+        trend += `<div class="bar ${cls}" style="height:${height}%"><span>${h.score}</span></div>`;
     });
     trend += '</div>';
-    
+
     const summary = `<div class="score-summary"><div><span class="num">${avg}</span>平均分</div><div><span class="num">${passCount}/${history.length}</span>通过次数</div><div><span class="num">${maxScore}</span>最高分</div><div><span class="num">${minScore}</span>最低分</div></div>`;
     let table = '<table class="score-table"><tr><th>序号</th><th>日期</th><th>成绩</th><th>用时</th><th>正确/总数</th><th>结果</th></tr>';
     history.slice().reverse().forEach((h, i) => {
@@ -1120,6 +1185,14 @@ function showLoginError(msg) {
     const el = $('loginError'); el.textContent = msg; el.style.display = 'block';
 }
 
+/* 切换工种时重置所有练习状态 */
+function resetQuizStateForJobSwitch() {
+    quiz.practice = newQuiz();
+    quiz.featured = newQuiz();
+    quiz.vip = newQuiz();
+    quiz.wrong = newQuiz();
+}
+
 function loginSuccess(user) {
     currentUser = user;
     __mySessionId = Date.now() + '_' + Math.random();
@@ -1135,37 +1208,77 @@ function loginSuccess(user) {
     const userJobs = Array.isArray(user.jobs) ? user.jobs.filter(Boolean) : [];
 
     if (user.isAdmin || userJobs.length > 1) {
-        $('userJob').style.display = 'none'; selector.style.display = 'inline-block'; selector.innerHTML = '';
+        $('userJob').style.display = 'none';
+        selector.style.display = 'inline-block';
+        selector.innerHTML = '';
+
         const jobList = user.isAdmin ? Object.keys(BANK_CONFIG) : userJobs;
-        jobList.forEach(job => { const opt = document.createElement('option'); opt.value = job; opt.textContent = job; selector.appendChild(opt); });
+        jobList.forEach(job => {
+            const opt = document.createElement('option');
+            opt.value = job;
+            opt.textContent = job;
+            selector.appendChild(opt);
+        });
+
         const jobCacheKey = user.isAdmin ? 'thk_admin_job' : ('thk_user_job_' + user.phone);
         let savedJob = storageGet(jobCacheKey);
-        if (!savedJob || jobList.indexOf(savedJob) === -1) savedJob = jobList[0];
+        if (!savedJob || jobList.indexOf(savedJob) === -1) {
+            savedJob = (user.job && jobList.indexOf(user.job) !== -1) ? user.job : jobList[0];
+        }
         selector.value = savedJob;
+
+        if (!user.isAdmin) applyUserJob(currentUser, savedJob);
+        else currentUser.job = savedJob;
+
         selector.onchange = (e) => {
             const newJob = e.target.value;
-            storageSet(jobCacheKey, newJob); showToast('已切换至：' + newJob);
-            if (!user.isAdmin) { currentUser.job = newJob; quiz.practice = newQuiz(); quiz.featured = newQuiz(); quiz.vip = newQuiz(); }
-            resetAllPanels(); loadBanksForJob(newJob);
+            const prevJob = currentUser.job;
+
+            if (!currentUser.isAdmin) {
+                const rec = getJobRecord(currentUser, newJob);
+                if (!rec) {
+                    showToast('未找到该工种记录');
+                    selector.value = prevJob;
+                    return;
+                }
+                const tmp = { ...currentUser, job: rec.job, expire: rec.expire, isVIP: rec.isVIP === true };
+                const expInfo = calculateUserExpire(tmp);
+                if (!expInfo.isLongTerm && new Date() > expInfo.expireDate) {
+                    showToast(`工种【${newJob}】已到期（${expInfo.expireStr}），请联系管理员续期`);
+                    selector.value = prevJob;
+                    return;
+                }
+            }
+
+            storageSet(jobCacheKey, newJob);
+            showToast('已切换至：' + newJob);
+
+            if (!currentUser.isAdmin) applyUserJob(currentUser, newJob);
+            else currentUser.job = newJob;
+
+            resetQuizStateForJobSwitch();
+            resetAllPanels();
+            updateValidityDisplay();
+            refreshWrongBadge();
+            renderScoreHistory();
+            loadBanksForJob(newJob);
         };
+
         loadBanksForJob(savedJob);
     } else {
-        $('userJob').style.display = 'inline-block'; $('userJob').textContent = user.job;
-        selector.style.display = 'none'; selector.onchange = null;
+        currentUser.job = user.job;
+        $('userJob').style.display = 'inline-block';
+        $('userJob').textContent = user.job;
+        selector.style.display = 'none';
+        selector.onchange = null;
         loadBanksForJob(user.job);
     }
 
-    const expInfo = calculateUserExpire(user);
-    $('validityInfo').style.display = 'inline-block';
-    if (expInfo.isLongTerm) {
-        $('validityDate').textContent = '长期有效'; $('remainingDays').textContent = '长期';
-    } else {
-        $('validityDate').textContent = expInfo.expireStr;
-        $('remainingDays').textContent = Math.max(0, daysBetween(new Date(), expInfo.expireDate));
-    }
+    updateValidityDisplay();
 
     if (!isPersistentStorage()) $('storageWarn').style.display = 'block';
-    refreshWrongBadge(); renderScoreHistory();
+    refreshWrongBadge();
+    renderScoreHistory();
 }
 
 function logout() { showConfirm('确定退出登录吗？', doLogout); }
